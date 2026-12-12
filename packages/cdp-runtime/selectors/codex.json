@@ -1,7 +1,7 @@
 {
   "host": "codex",
   "bundleId": "com.openai.codex",
-  "worldName": "OMNIBOX-isolated-v1",
+  "worldName": "GPTBOX-isolated-v1",
   "blockedPath": "^/(?:auth|login|oauth|sign-?in|api|settings|onboarding|browser|preview)(?:/|$)",
   "allowedPath": "^/(?:$|(?:index[.]html|codex|g|c|local|threads|thread|search)(?:/|$))",
   "pageOrigin": "*",

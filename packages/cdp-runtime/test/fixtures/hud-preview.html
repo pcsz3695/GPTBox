@@ -2,7 +2,7 @@
 <html lang="en">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>OmniBox · GravityBox HUD fixture</title>
+<title>GPTBox · GravityBox HUD fixture</title>
 <style>
 *{box-sizing:border-box}body{margin:0;font:13px -apple-system,BlinkMacSystemFont,sans-serif;background:#f6f7f9;color:#0a0a0c}header{max-width:1120px;margin:28px auto 20px;padding:0 24px}h1{font-size:24px;font-weight:600;margin:0 0 8px}p{color:#71717a;line-height:1.6}section{display:grid;grid-template-columns:1fr 1fr;gap:20px;max-width:1120px;margin:auto;padding:0 24px}iframe{width:100%;height:650px;border:1px solid #0a0a0c14;border-radius:16px}button{font:inherit;cursor:pointer}body.sample{padding:20px;background:#f6f7f9}body.sample.dark{background:#101114;color:#f4f4f6}nav{display:flex;justify-content:space-between;font-weight:600}.controls{display:flex;flex-wrap:wrap;gap:6px;margin-top:20px}.controls button{background:transparent;color:inherit;border:1px solid #71717a55;border-radius:6px;padding:5px 8px}.muted{font-size:11px;color:#8e8e98}.hint{margin:65px 0 0;text-align:center;color:#71717a;font-size:20px}.pane{position:absolute;left:20px;right:20px;bottom:40px}.surface-composer{padding:16px;border:1px solid #0a0a0c14;border-radius:16px;background:#fff}.dark .surface-composer{background:#16171b;border-color:#ffffff19}.input{min-height:48px;outline:0;color:inherit}.pane.narrow{right:auto;width:240px}.pane.top{top:165px;bottom:auto}.pane.transformed{transform:translate(7px,-3px);contain:layout}.pane.micro{right:auto;width:160px}@media(max-width:700px){section{grid-template-columns:1fr}}
 </style>
@@ -10,21 +10,21 @@
 <script>
 const params = new URLSearchParams(location.search), sample = params.get('sample');
 if (!sample) {
-  document.body.innerHTML = '<header><h1>OmniBox · Three independent capsules</h1><p>Local runtime fixture. Check each popover, light/dark colors, narrow panes, downward placement and keyboard dismissal. Synthetic metrics only.</p></header><section><iframe title="Antigravity light HUD"></iframe><iframe title="Codex dark HUD"></iframe></section>';
+  document.body.innerHTML = '<header><h1>GPTBox · Three independent capsules</h1><p>Local runtime fixture. Check each popover, light/dark colors, narrow panes, downward placement and keyboard dismissal. Synthetic metrics only.</p></header><section><iframe title="Antigravity light HUD"></iframe><iframe title="Codex dark HUD"></iframe></section>';
   document.querySelectorAll('iframe').forEach((frame, i) => {
     const url = new URL(location.href); url.search = i ? '?sample=codex&theme=dark' : '?sample=antigravity'; frame.src = url.href;
   });
 } else {
   const host = sample === 'codex' ? 'codex' : 'antigravity';
   document.body.className = 'sample ' + (params.get('theme') === 'dark' ? 'dark' : '');
-  document.body.innerHTML = '<nav><span>' + (host === 'codex' ? 'Codex' : 'Antigravity') + '</span><span class="muted">OmniBox · local fixture</span></nav><div class="controls"><button id="theme">Theme</button><button id="state">Activity</button><button id="width">Pane width</button><button id="position">Top / bottom</button><button id="transform">Transform</button><button id="update">Update metrics</button></div><div class="hint">' + (host === 'codex' ? 'Room to think.' : '专注当下这一轮。') + '</div><main class="pane" data-pane-id="preview" data-thread-id="preview-thread" data-cascade-id="preview-thread"><div class="surface-composer" data-codex-composer="true"><div class="input ProseMirror" data-composer-input contenteditable="true">' + (host === 'codex' ? 'Ask anything' : '输入你的问题…') + '</div><span class="muted">' + (host === 'codex' ? 'Your workspace' : '你的工作区') + '</span></div></main>';
-  window.__OMNIBOX_HUD_BOOT__ = { host, selectors: {
+  document.body.innerHTML = '<nav><span>' + (host === 'codex' ? 'Codex' : 'Antigravity') + '</span><span class="muted">GPTBox · local fixture</span></nav><div class="controls"><button id="theme">Theme</button><button id="state">Activity</button><button id="width">Pane width</button><button id="position">Top / bottom</button><button id="transform">Transform</button><button id="update">Update metrics</button></div><div class="hint">' + (host === 'codex' ? 'Room to think.' : '专注当下这一轮。') + '</div><main class="pane" data-pane-id="preview" data-thread-id="preview-thread" data-cascade-id="preview-thread"><div class="surface-composer" data-codex-composer="true"><div class="input ProseMirror" data-composer-input contenteditable="true">' + (host === 'codex' ? 'Ask anything' : '输入你的问题…') + '</div><span class="muted">' + (host === 'codex' ? 'Your workspace' : '你的工作区') + '</span></div></main>';
+  window.__GPTBOX_HUD_BOOT__ = { host, selectors: {
     composer: { inputBox: '[data-composer-input]', surface: '.surface-composer' },
     pane: { main: 'main', slotAttr: host === 'codex' ? 'data-thread-id' : 'data-cascade-id' }, exclude: [],
   } };
   const script = document.createElement('script'); script.src = '../../runtime/hud-widget.js';
   script.onload = () => {
-    const api = window.__OMNIBOX_HUD_V1__, instance = [...api.instances.values()][0];
+    const api = window.__GPTBOX_HUD_V1__, instance = [...api.instances.values()][0];
     let sequence = 1, state = 0, width = 0;
     const metrics = { host, paneSlotId: instance.slotId, conversationId: 'preview-thread', sessionRevision: 1, metricsSequence: sequence,
       activity: 'streaming', turnCount: 4, currentTurnDurationSec: 12, tokensPerSecond: 40, activeSubagents: 1,

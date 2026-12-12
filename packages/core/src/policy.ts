@@ -8,7 +8,7 @@ export class LogRedactor {
   static redact(value: string) {
     return value.replace(/(?:Bearer\s+)[^\s"',;]+/gi, 'Bearer [redacted]')
       .replace(/((?:set-cookie|cookie)\s*:\s*)[^\r\n]+/gi, '$1[redacted]')
-      .replace(/(["']?(?:access_token|refresh_token|id_token|accessToken|X-OmniBox-Access)["']?\s*[:=]\s*["']?)[^"'\s,}]+/gi, '$1[redacted]')
+      .replace(/(["']?(?:access_token|refresh_token|id_token|accessToken|X-(?:GPTBox|OmniBox)-Access)["']?\s*[:=]\s*["']?)[^"'\s,}]+/gi, '$1[redacted]')
       .replace(/((?:(?:--)?csrf_token|x-codeium-csrf-token|ANTIGRAVITY_SERVER_CSRF_TOKEN)["']?\s*(?:[:=]\s*|\s+)["']?)[^"'\s,}]+/gi, '$1[redacted]')
       .replace(/\b(?:sk-[\w-]{8,}|AIza[\w-]{12,}|xai-[\w-]{8,}|ghp_[A-Za-z0-9]{20,}|github_pat_[\w]{20,}|glpat-[\w-]{20,}|AKIA[0-9A-Z]{16}|npm_[A-Za-z0-9]{20,}|xox[baprs]-[A-Za-z0-9-]{10,})\b/g, '[redacted]')
       .replace(/(\b(?:OPENAI_API_KEY|ANTHROPIC_API_KEY|XAI_API_KEY|GOOGLE_API_KEY|API_KEY|x-api-key)\s*[:=]\s*["']?)[^"'\s,;}]+/gi, '$1[redacted]')
@@ -60,7 +60,7 @@ export class CredentialGate {
     const value = await options.readWithoutUI();
     if (value !== null)
       return value;
-    if (!options.manual || process.env.OMNIBOX_ALLOW_INTERACTIVE_PROMPT === '0' || !options.promptOnce || this.prompting.has(scope) || this.now() < Math.max(this.deniedUntil.get(scope) ?? 0, this.persisted?.get(scope) ?? 0))
+    if (!options.manual || (process.env.GPTBOX_ALLOW_INTERACTIVE_PROMPT ?? process.env.OMNIBOX_ALLOW_INTERACTIVE_PROMPT) === '0' || !options.promptOnce || this.prompting.has(scope) || this.now() < Math.max(this.deniedUntil.get(scope) ?? 0, this.persisted?.get(scope) ?? 0))
       throw new Failure('auth_required', '需要宿主授权');
     this.prompting.add(scope);
     try {

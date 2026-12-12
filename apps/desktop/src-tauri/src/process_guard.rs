@@ -21,7 +21,7 @@ const SAFE_QUIT_DEADLINE: Duration = Duration::from_secs(15);
 const SAFE_QUIT_POLL: Duration = Duration::from_millis(150);
 const SAFE_QUIT_SETTLE: Duration = Duration::from_millis(300);
 
-/// 对齐 @omnibox/shared 的 HostConnectionState + 签名与路径诊断元数据
+/// 对齐 @gptbox/shared 的 HostConnectionState + 签名与路径诊断元数据
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct HostGuardStatus {
@@ -1193,24 +1193,24 @@ fn windows_window_script(pids: &HashSet<u32>, foreground: bool) -> String {
     [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr hwnd, uint message, IntPtr wparam, IntPtr lparam);"#
     };
     let action = if foreground {
-        "[void][OmniBoxWindows]::ShowWindow($window, 9); [void][OmniBoxWindows]::SetForegroundWindow($window); [void][OmniBoxWindows]::PostMessage($window, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero)"
+        "[void][GPTBoxWindows]::ShowWindow($window, 9); [void][GPTBoxWindows]::SetForegroundWindow($window); [void][GPTBoxWindows]::PostMessage($window, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero)"
     } else {
-        "[void][OmniBoxWindows]::PostMessage($window, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero)"
+        "[void][GPTBoxWindows]::PostMessage($window, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero)"
     };
     format!(
         r#"
 Add-Type -TypeDefinition @'
 using System;
 using System.Runtime.InteropServices;
-public static class OmniBoxWindows {{
+public static class GPTBoxWindows {{
     public delegate bool EnumWindow(IntPtr hwnd, IntPtr state);
     {imports}
 }}
 '@
 $owners = @({owners});
-[OmniBoxWindows]::EnumWindows({{ param($window, $state)
+[GPTBoxWindows]::EnumWindows({{ param($window, $state)
     [uint32]$ownerId = 0;
-    [void][OmniBoxWindows]::GetWindowThreadProcessId($window, [ref]$ownerId);
+    [void][GPTBoxWindows]::GetWindowThreadProcessId($window, [ref]$ownerId);
     if ($owners -contains $ownerId) {{ {action} }}
     return $true;
 }}, [IntPtr]::Zero) | Out-Null
@@ -1647,7 +1647,7 @@ mod tests {
             let root = std::env::temp_dir()
                 .canonicalize()
                 .unwrap()
-                .join(format!("omnibox-guard-{}-{nonce}-{seq}", std::process::id()));
+                .join(format!("gptbox-guard-{}-{nonce}-{seq}", std::process::id()));
             fs::create_dir(&root).unwrap();
             Self(root)
         }

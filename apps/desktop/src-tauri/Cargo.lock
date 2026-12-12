@@ -2185,7 +2185,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "omnibox-desktop"
+name = "gptbox-desktop"
 version = "0.1.0"
 dependencies = [
  "getrandom 0.2.17",

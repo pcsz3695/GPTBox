@@ -1,5 +1,5 @@
 {
-  "version": "omnibox-v2-gravitybox-aligned",
+  "version": "gptbox-v2-gravitybox-aligned",
   "locale": "zh-Hans",
   "host": "antigravity",
   "coverageThreshold": 0.55,

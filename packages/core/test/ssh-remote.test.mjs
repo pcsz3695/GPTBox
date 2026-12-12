@@ -31,7 +31,7 @@ function remotePage() {
   }
   page.options = {
     appPath: '/fixture/Codex.app',
-    profileDir: '/nonexistent-omnibox-fixture-profile',
+    profileDir: '/nonexistent-gptbox-fixture-profile',
     fixture: { port: 9222, origin: url.slice(0, -1) },
     createClient: () => new Socket(),
     io: {
@@ -59,7 +59,7 @@ test('GPTBox codex orchestrator never runs Antigravity SSH remote RPC probes', a
   });
   await runtime.managers.get('codex').tryConnect();
   await runtime.sample();
-  assert.ok(page.scripts.some(script => script.includes('__OMNIBOX_HUD_V1__')));
+  assert.ok(page.scripts.some(script => script.includes('__GPTBOX_HUD_V1__')));
   assert.equal(page.scripts.some(script => script.includes('GetCascadeTrajectorySteps')), false);
   assert.equal(page.scripts.some(script => script.includes('GetCascadeTrajectoryGeneratorMetadata')), false);
 });

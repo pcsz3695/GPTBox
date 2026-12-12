@@ -1,11 +1,11 @@
 import { existsSync } from 'node:fs';
-import { readFile } from 'node:fs/promises';
+import { lstat, readFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { connection, Failure, hash, homeHash, type HostAdapter, type RefreshContext } from '../../contracts.ts';
 import { claims, QuotaFailure, vendorJSON } from '../http.ts';
 import { appServerQuota, type CodexIdentity } from './app-server.ts';
-import { scanSessions, sessionFiles, sessionCheckpointKey, readSessionIdentity, pickSessionFile, sessionIdsMatch, type CodexHudSnapshot, type CodexHudStage } from './sessions.ts';
+import { HUD_REV, scanSessions, sessionFiles, sessionCheckpointKey, readSessionIdentity, pickSessionFile, preferSessionSnapshot, sessionIdsMatch, type CodexHudSnapshot, type CodexHudStage } from './sessions.ts';
 import type { StorageEngine } from '../../storage.ts';
 import type { HudMetricsPayload, QuotaSnapshot, TokenBreakdown } from '../../../../shared/src/index.ts';
 import { shortModelName } from '../model-name.ts';
@@ -20,31 +20,51 @@ export type CodexHudMetrics = HudMetricsPayload & {
   latestTtftSec: number | null;
   latestTps: number | null;
   subagentCount: number;
+  waitingSubagents: number;
   sessionRole: 'main' | 'subagent';
   contextUsedTokens: number | null;
   contextLimitTokens: number | null;
   peakContextTokens: number | null;
+  activeModelPeakContextTokens: number | null;
+  activeModelCompactionCount: number;
   contextSegments: { sys: number; tool: number; msg: number };
   lastStepCacheHitRatio: number | null;
-  modelStages?: { model: string; turns: number; compactions: number; peakRatio: number | null }[];
+  modelStages?: { model: string; turns: number; compactions: number; peakRatio: number | null; isActive: boolean }[];
   detail: CodexHudDetail;
 };
 
 const LIVE_SUBAGENT_MS = 10 * 60_000;
+const OPEN_TOOL_SUBAGENT_MS = 60 * 60_000;
+type SessionHeader = { stamp: string; id: string; parents: string[] };
+
+// Use the same evidence in the parent's counts and in the worker's own pane.
+// An outstanding tool can legitimately stay silent longer than an ordinary turn.
+function recentSubagent(seen: number, hud: CodexHudSnapshot | null, now: number) {
+  const limit = hud?.openTools?.length ? OPEN_TOOL_SUBAGENT_MS : LIVE_SUBAGENT_MS;
+  return seen > 0 && seen <= now && now - seen < limit;
+}
+
+function waitingForAgent(hud: CodexHudSnapshot | null) {
+  const tools = hud?.openTools ?? [];
+  return tools.length > 0 && tools.every(id => hud?.agentWaitCalls?.includes(id));
+}
 
 function finite(value: unknown): number | null {
   return typeof value === 'number' && Number.isFinite(value) ? value : null;
 }
 
 function modelStagesOf(stages: CodexHudStage[] | undefined) {
-  const rows = (stages ?? []).filter(stage => stage && (stage.turns > 0 || stage.compactions > 0 || stage.peak > 0));
+  // Select the active model before filtering stages with no usage yet.
+  const current = stages?.at(-1);
+  const rows = (stages ?? []).filter(stage => stage && (stage.turns > 0 || stage.compactions > 0 || stage.window > 0));
   const compactions = rows.reduce((n, stage) => n + (stage.compactions || 0), 0);
   if (rows.length < 2 && compactions < 1) return undefined;
   return rows.map(stage => ({
     model: stage.model,
     turns: stage.turns || 0,
     compactions: stage.compactions || 0,
-    peakRatio: stage.window > 0 && stage.peak > 0 ? stage.peak / stage.window : null,
+    isActive: stage === current,
+    peakRatio: stage.window > 0 ? stage.peak / stage.window : null,
   }));
 }
 
@@ -87,26 +107,36 @@ export class CodexAdapter implements HostAdapter {
   reindex(store: StorageEngine, signal?: AbortSignal, recall = false) { return this.scheduleScan(store, undefined, signal, recall); }
   private files: string[] = [];
   private nextDiscovery = 0;
-  private identityCache?: { at: number; found: { file: string; id: string; parents: string[] }[] };
+  private nextIdentityDiscovery = 0;
+  private identityCache = new Map<string, SessionHeader>();
   private threadKey(id: string) { return 'codex-thread:' + this.nativeHomeHash + ':' + id; }
   /** Exact session id, normalized UUID, or rollout suffix. A blank id and an explicit miss both stay empty. */
   private async resolveSession(id: string, store: StorageEngine) {
-    let meta = store.checkpoint(this.threadKey(id));
-    let file = typeof meta?.file === 'string' ? meta.file : undefined;
-    if (!file) {
-      if (Date.now() >= this.nextDiscovery) {
-        this.files = await sessionFiles(this.home);
-        this.nextDiscovery = Date.now() + 10_000;
+    await this.discoverIdentities();
+    // A worker pane can be open without the parent. Scan all of that worker's
+    // current rollouts even when the previously published copy has not grown.
+    const candidates = [...this.identityCache].filter(([file, row]) => sessionIdsMatch(row.id, id) && existsSync(file))
+      .map(([file]) => file).sort();
+    if (!candidates.length) {
+      const pointer = store.checkpoint(this.threadKey(id));
+      let file = typeof pointer?.file === 'string' ? pointer.file : undefined;
+      // v2 could save a child rollout as the parent's thread pointer. Prefer
+      // the explicitly named file before trusting any old alias.
+      if (!file || pointer?.hud?.rev !== HUD_REV || !existsSync(file)) {
+        if (Date.now() >= this.nextDiscovery) {
+          this.files = await sessionFiles(this.home);
+          this.nextDiscovery = Date.now() + 1000;
+        }
+        file = pickSessionFile(this.files, id) ?? file;
       }
-      file = pickSessionFile(this.files, id);
+      if (!file || !existsSync(file)) return null;
+      candidates.push(file);
     }
-    if (file) {
-      await this.scheduleScan(store, [file]);
-      // Prefer the metadata just read from the selected file, not a stale thread
-      // pointer left behind if that file has since been replaced or renamed.
-      meta = store.checkpoint(sessionCheckpointKey(this.nativeHomeHash, file))
-        ?? store.checkpoint(this.threadKey(id))
-        ?? meta;
+    await this.scheduleScan(store, candidates);
+    let meta;
+    for (const file of candidates) {
+      const row = store.checkpoint(sessionCheckpointKey(this.nativeHomeHash, file));
+      if (row?.hud?.rev === HUD_REV && preferSessionSnapshot(row, meta)) meta = row;
     }
     if (!meta) return null;
     if (typeof meta.usageConversationId === 'string' && sessionIdsMatch(meta.usageConversationId, id)) id = meta.usageConversationId;
@@ -115,35 +145,55 @@ export class CodexAdapter implements HostAdapter {
     else return null;
     return { id, meta };
   }
-  private async subagentCensus(ids: string[], store: StorageEngine) {
-    const now = Date.now();
-    if (!this.identityCache || now >= this.identityCache.at) {
+  private discovery?: Promise<void>;
+  private discoverIdentities() {
+    return this.discovery ??= this.refreshIdentities().finally(() => { this.discovery = undefined; });
+  }
+  private async refreshIdentities() {
+    if (Date.now() >= this.nextIdentityDiscovery) {
       const files = await sessionFiles(this.home, false);
-      const found: { file: string; id: string; parents: string[] }[] = [];
+      const next = new Map<string, SessionHeader>();
       for (let offset = 0; offset < files.length; offset += 16) {
         if (this.abort.signal.aborted) break;
-        const batch = await Promise.all(files.slice(offset, offset + 16).map(async file => {
-          try { return { file, identity: await readSessionIdentity(file) }; } catch { return null; }
+        await Promise.all(files.slice(offset, offset + 16).map(async file => {
+          try {
+            const st = await lstat(file);
+            if (!st.isFile()) return;
+            const stamp = [st.dev, st.ino, st.birthtimeMs, st.size, st.mtimeMs].join(':');
+            const cached = this.identityCache.get(file);
+            if (cached?.stamp === stamp) { next.set(file, cached); return; }
+            const header = await readSessionIdentity(file);
+            if (header) next.set(file, { stamp, id: header.id, parents: header.internalReview ? [] : header.parents });
+          } catch { /* A rollout can move to the archive during discovery. */ }
         }));
-        for (const row of batch) if (row?.identity) found.push({ file: row.file, id: row.identity.id, parents: row.identity.parents ?? [] });
       }
-      this.identityCache = { at: now + 2000, found };
+      this.identityCache = new Map([...next].sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0));
+      this.nextIdentityDiscovery = Date.now() + 1000;
     }
-    const want = new Set(ids.filter(Boolean).map(id => id.toLowerCase().replace(/-/g, '')));
-    const children = this.identityCache.found.filter(row => {
-      const self = row.id.toLowerCase().replace(/-/g, '');
-      if (want.has(self)) return false;
-      return row.parents.some(parent => want.has(parent.toLowerCase().replace(/-/g, '')) || ids.some(id => sessionIdsMatch(parent, id)));
-    });
-    let active = 0;
-    for (const child of children) {
-      if (this.abort.signal.aborted) break;
-      await this.scheduleScan(store, [child.file]);
-      const meta = store.checkpoint(sessionCheckpointKey(this.nativeHomeHash, child.file)) ?? store.checkpoint(this.threadKey(child.id));
-      const seen = finite(meta?.lastActivityMs);
-      if (meta?.active && seen != null && seen <= now && now - seen < LIVE_SUBAGENT_MS) active += 1;
+  }
+  private async subagentCensus(ids: string[], store: StorageEngine) {
+    const wanted = (value: string) => ids.some(id => sessionIdsMatch(value, id));
+    const children = [...this.identityCache].filter(([, row]) => row.parents.some(wanted) && !wanted(row.id));
+    if (children.length) await this.scheduleScan(store, children.map(([file]) => file));
+    // A resumed rollout or duplicate file represents the same worker. The
+    // newest event wins and a terminal state breaks ties with copied prefixes.
+    const latest = new Map<string, { lastActivityMs?: number; active?: boolean; hud: CodexHudSnapshot }>();
+    for (const [file, child] of children) {
+      const meta = store.checkpoint(sessionCheckpointKey(this.nativeHomeHash, file));
+      if (!meta?.subagent || !sessionIdsMatch(meta.conversationId, child.id) || !meta.hud?.parents?.some(wanted)) continue;
+      const compact = child.id.replaceAll('-', '');
+      const key = /^[0-9a-f]{32}$/i.test(compact) ? compact.toLowerCase() : child.id;
+      if (preferSessionSnapshot(meta, latest.get(key))) latest.set(key, meta);
     }
-    return { total: children.length, active };
+    const now = Date.now();
+    let active = 0, waiting = 0;
+    for (const row of latest.values()) {
+      // Only a pure wait on other agents suspends execution, never a sibling's status.
+      if (!row.active || !recentSubagent(finite(row.lastActivityMs) ?? 0, row.hud, now)) continue;
+      if (waitingForAgent(row.hud)) waiting++;
+      else active++;
+    }
+    return { total: latest.size, active, waiting };
   }
   async hudMetrics(id: string, paneSlotId: string, store: StorageEngine): Promise<CodexHudMetrics | null> {
     // A blank id is a new chat or a cloud chat surface. Never borrow ~/.codex/sessions' newest parent.
@@ -165,33 +215,47 @@ export class CodexAdapter implements HostAdapter {
     const turnId = meta?.turnId ?? last?.turnId;
     const current = rows.filter(r => r.turnId === turnId);
     const startedAt = meta?.startedAt || current[0]?.startedAtMs || 0;
-    const finishedAt = meta?.active ? Date.now() : meta?.finishedAt || current.at(-1)?.finishedAtMs || startedAt;
+    const hud = meta?.hud?.rev === HUD_REV ? meta.hud as CodexHudSnapshot : null;
+    const now = Date.now(), seen = finite(meta.lastActivityMs) ?? 0;
+    const active = Boolean(meta.active) && (!meta.subagent || recentSubagent(seen, hud, now));
+    // Without a terminal event only count time through the last observed event.
+    // Leave the checkpoint open so a later tool result can resume this turn.
+    const finishedAt = active ? now : meta.active ? Math.min(now, seen)
+      : meta.finishedAt || current.at(-1)?.finishedAtMs || startedAt;
     const duration = Math.max(0, finishedAt - startedAt) / 1000;
-    const hud = meta?.hud?.rev === 2 ? meta.hud as CodexHudSnapshot : null;
-    const live = hud ? liveSeconds(hud, Boolean(meta?.active), Date.now()) : { modelSec: 0, toolSec: 0, turnModelSec: 0 };
-    const speedSamples = current.filter(r => r.tokens.output >= 10 && r.tokensPerSecond != null && Number.isFinite(r.tokensPerSecond)
+    const live = hud ? liveSeconds(hud, Boolean(meta.active), finishedAt) : { modelSec: 0, toolSec: 0, turnModelSec: 0 };
+    // Request-level streams and message intervals may describe the same output.
+    // Use one clock per turn. Text can arrive before a request is recorded.
+    const speedSamples = current.filter(r => r.speedOutputTokens == null && r.tokens.output >= 10 && r.tokensPerSecond != null && Number.isFinite(r.tokensPerSecond)
       && r.tokensPerSecond > 0 && r.tokens.output / r.tokensPerSecond >= 0.1);
     const turnOutput = speedSamples.reduce((n, r) => n + r.tokens.output, 0);
     const streamingSec = speedSamples.reduce((n, r) => n + r.tokens.output / r.tokensPerSecond!, 0);
+    const textTokens = finite(hud?.textOutputTokens) ?? 0, textMs = finite(hud?.textDurationMs) ?? 0;
+    const textTps = textTokens >= 10 && textMs >= 100 ? 1000 * textTokens / textMs : null;
     const window = finite(meta?.contextWindow);
     const used = finite(meta?.contextUsed);
     const knownWindow = window != null && window > 0 && used != null && finite(meta?.contextFill) != null;
     const census = await this.subagentCensus([id, meta?.conversationId, meta?.usageConversationId].filter((value): value is string => typeof value === 'string'), store);
     const stages = modelStagesOf(hud?.stages);
-    return { host: this.host, paneSlotId, conversationId: id, sessionRevision: 0, metricsSequence: 0, activity: meta?.active ? 'running' : 'idle',
+    const activeModel = hud?.stages.at(-1);
+    return { host: this.host, paneSlotId, conversationId: id, sessionRevision: 0, metricsSequence: 0, activity: active ? 'running' : 'idle',
       modelTimingKnown: Boolean(hud),
+      waitingForAgent: active && waitingForAgent(hud),
       stepCount: hud?.steps ?? 0,
       latestTtftSec: hud ? finite(hud.latestTtft) : null,
-      latestTps: hud ? finite(hud.latestTps) : null,
+      latestTps: streamingSec > 0 ? finite(hud?.latestTps) : finite(hud?.latestTextTps) ?? finite(hud?.latestTps),
       turnCount: new Set([...(meta?.turns ?? []), meta?.turnId, ...rows.map(r => r.turnId)].filter(Boolean)).size, currentTurnDurationSec: duration,
-      tokensPerSecond: streamingSec > 0 ? turnOutput / streamingSec : null,
-      activeSubagents: census.active, subagentCount: census.total, sessionRole: meta?.subagent ? 'subagent' : 'main',
+      tokensPerSecond: streamingSec > 0 ? turnOutput / streamingSec : textTps,
+      speedSource: streamingSec > 0 ? 'stream' : textTps != null ? 'message' : undefined,
+      activeSubagents: census.active, waitingSubagents: census.waiting, subagentCount: census.total, sessionRole: meta?.subagent ? 'subagent' : 'main',
       totalTokens: input + tokens.output, cacheHitRatio: input ? tokens.cacheRead / input : null,
       unpricedSteps: rows.filter(r => finite(r.estimatedUsd) == null).length,
       modelShortName: shortModelName(meta?.model ?? last?.model),
       contextUsedTokens: knownWindow ? used : null, contextLimitTokens: knownWindow ? window : null,
       contextFillRatio: meta?.contextFill ?? null, contextIsApproximate: !knownWindow, compactionCount: meta?.compactions ?? 0,
       peakContextTokens: finite(meta?.peakContext),
+      activeModelPeakContextTokens: activeModel?.window ? finite(activeModel.peakTokens) : null,
+      activeModelCompactionCount: activeModel?.compactions ?? 0,
       contextSegments: { sys: hud?.seg[0] ?? 0, tool: hud?.seg[1] ?? 0, msg: hud?.seg[2] ?? 0 },
       lastStepCacheHitRatio: knownWindow ? finite(meta?.lastCacheHit) : null,
       ...(stages ? { modelStages: stages } : {}),

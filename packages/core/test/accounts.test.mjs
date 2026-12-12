@@ -8,7 +8,7 @@ test('GPTBox does not expose legacy account mutation routes', async (t) => {
   t.after(async () => { await server.close(); engine.close(); });
   const { port, token } = await server.start();
   for (const [path, method] of [['/api/v1/accounts', 'GET'], ['/api/v1/accounts/import', 'POST'], ['/api/v1/accounts/rename', 'POST'], ['/api/v1/accounts/auto-switch', 'POST']]) {
-    const response = await fetch(`http://127.0.0.1:${port}${path}`, { method, headers: { 'x-omnibox-access': token } });
+    const response = await fetch(`http://127.0.0.1:${port}${path}`, { method, headers: { 'x-gptbox-access': token } });
     assert.equal(response.status, 404);
   }
 });

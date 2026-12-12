@@ -42,7 +42,7 @@ export const PROTECTED_CORE_ITEMS = [
   { id: 'session-db', title: 'Codex 会话与历史' },
   { id: 'codex-config', title: 'Codex 配置与数据库' },
   { id: 'oauth', title: 'OAuth / Auth 凭证' },
-  { id: 'omnibox-state', title: 'GPTBox 状态与账本' },
+  { id: 'gptbox-state', title: 'GPTBox 状态与账本' },
 ] as const;
 
 export const ALL_SAFE_CACHE_NAMES = [...CACHE_NAMES, ...EXTENDED_CACHE_NAMES, ...MULTI_SAFE_CACHE_NAMES] as const;
@@ -67,7 +67,7 @@ export const BROWSER_PROFILE_SAFE_SUBDIRS = [
 ] as const;
 
 export const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-export const SNAPSHOT_ID_REGEX = /^OmniBox-cleanup-\d+$/;
+export const SNAPSHOT_ID_REGEX = /^(?:GPTBox|OmniBox)-cleanup-(\d+)$/;
 export const MAX_RESTORABLE_SNAPSHOTS = 8;
 
 const FORBIDDEN_SEGMENTS = new Set([

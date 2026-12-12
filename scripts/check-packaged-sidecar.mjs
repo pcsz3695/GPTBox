@@ -22,7 +22,7 @@ async function exists(url) {
 }
 
 async function ensureDefaultBuildArtifacts(sidecarDir) {
-  if (!(await exists(new URL('omnibox-core.mjs', sidecarDir)))) {
+  if (!(await exists(new URL('gptbox-core.mjs', sidecarDir)))) {
     const res = spawnSync(process.execPath, [join(repoRoot, 'scripts/build-sidecar.mjs')], {
       cwd: repoRoot, stdio: 'inherit',
     });
@@ -77,7 +77,7 @@ async function checkWorkbench(baseUrl, token) {
     Object.assign(win, { Headers, TextDecoderStream, AbortController,
       fetch: async (url, init = {}) => {
         assert.equal(new URL(url).origin, baseUrl);
-        assert.equal(new Headers(init.headers).get('X-OmniBox-Access'), token);
+        assert.equal(new Headers(init.headers).get('X-GPTBox-Access'), token);
         calls.push(new URL(url).pathname);
         const signal = init.signal ? AbortSignal.any([controller.signal, init.signal]) : controller.signal;
         return fetch(url, { ...init, signal });
@@ -111,13 +111,13 @@ async function checkWorkbench(baseUrl, token) {
 
 // A standalone copy must load its embedded HUD without source-tree fallbacks.
 async function checkEmbeddedHud(directory) {
-  const isolated = await mkdtemp(join(tmpdir(), 'omnibox-hud-'));
+  const isolated = await mkdtemp(join(tmpdir(), 'gptbox-hud-'));
   let processChild, exit;
   try {
-    await copyFile(new URL('omnibox-core.mjs', directory), join(isolated, 'omnibox-core.mjs'));
-    const env = { ...process.env, OMNIBOX_DATA_DIR: isolated, OMNIBOX_PORT: '0' };
-    delete env.OMNIBOX_BYPASS_ONLY;
-    processChild = spawn(process.execPath, [join(isolated, 'omnibox-core.mjs'), '--bootstrap-stdio'], {
+    await copyFile(new URL('gptbox-core.mjs', directory), join(isolated, 'gptbox-core.mjs'));
+    const env = { ...process.env, GPTBOX_DATA_DIR: isolated, GPTBOX_PORT: '0' };
+    delete env.GPTBOX_BYPASS_ONLY;
+    processChild = spawn(process.execPath, [join(isolated, 'gptbox-core.mjs'), '--bootstrap-stdio'], {
       cwd: isolated, env, stdio: ['pipe', 'pipe', 'inherit'],
     });
     exit = once(processChild, 'exit');
@@ -145,8 +145,8 @@ async function checkEmbeddedHud(directory) {
   }
 }
 
-const scratch = await realpath(await mkdtemp(join(tmpdir(), 'omnibox-packaged-')));
-const directory = process.argv[2] ? new URL('./', pathToFileURL(join(resolve(process.argv[2]), 'omnibox-core.mjs')))
+const scratch = await realpath(await mkdtemp(join(tmpdir(), 'gptbox-packaged-')));
+const directory = process.argv[2] ? new URL('./', pathToFileURL(join(resolve(process.argv[2]), 'gptbox-core.mjs')))
   : new URL('../apps/desktop/src-tauri/sidecar/', import.meta.url);
 await checkDesktopChromeConfig();
 if (!process.argv[2]) await ensureDefaultBuildArtifacts(directory);
@@ -161,9 +161,9 @@ try {
   const store = new StorageEngine(scratch);
   store.setPreference('refreshMode', 'manual_only');
   store.close();
-  child = spawn(process.execPath, [fileURLToPath(new URL('omnibox-core.mjs', directory)), '--bootstrap-stdio'], {
-    cwd: scratch, stdio: ['pipe','pipe','inherit'], env: { ...process.env, OMNIBOX_ACCESS_TOKEN: token,
-      OMNIBOX_PORT: '17321', OMNIBOX_DATA_DIR: scratch, OMNIBOX_BYPASS_ONLY: '1' },
+  child = spawn(process.execPath, [fileURLToPath(new URL('gptbox-core.mjs', directory)), '--bootstrap-stdio'], {
+    cwd: scratch, stdio: ['pipe','pipe','inherit'], env: { ...process.env, GPTBOX_ACCESS_TOKEN: token,
+      GPTBOX_PORT: '17321', GPTBOX_DATA_DIR: scratch, GPTBOX_BYPASS_ONLY: '1' },
   });
   exited = once(child, 'exit');
   const output = [];
@@ -175,7 +175,7 @@ try {
   assert.deepEqual(Object.keys(ready).sort(), ['host','port','ready']);
   assert.equal(ready.host, '127.0.0.1'); assert.ok(ready.ready && ready.port > 0);
   assert.notEqual(ready.port, 17321);
-  const res = await fetch('http://127.0.0.1:' + ready.port + '/api/v1/state', { headers: { 'X-OmniBox-Access': token } });
+  const res = await fetch('http://127.0.0.1:' + ready.port + '/api/v1/state', { headers: { 'X-GPTBox-Access': token } });
   assert.equal(res.status, 200); assert.deepEqual((await res.json()).hosts.map(h => h.host), ['codex']);
   await checkWorkbench('http://127.0.0.1:' + ready.port, token);
   child.stdin.end();

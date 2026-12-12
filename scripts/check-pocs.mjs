@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
-const scratch = await mkdtemp(join(tmpdir(), 'omnibox-pocs-'));
+const scratch = await mkdtemp(join(tmpdir(), 'gptbox-pocs-'));
 try {
   const dir = join(scratch, 'sessions');
   await mkdir(dir);

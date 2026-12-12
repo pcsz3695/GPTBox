@@ -90,8 +90,8 @@ export function profileFor(host: HostId): HostProfile | undefined {
   return undefined;
 }
 
-export const WORLD = 'OMNIBOX-isolated-v1';
-export const HUD_BINDING = '__omniboxHudBridge';
-export const I18N_BINDING = '__omniboxI18nChanged';
+export const WORLD = 'GPTBOX-isolated-v1';
+export const HUD_BINDING = '__gptboxHudBridge';
+export const I18N_BINDING = '__gptboxI18nChanged';
 export const LEGACY_PATCH_RE =
   /ANTIGRAVITY CHINESE LOCALIZATION START|injectAntigravityI18n|__ANTIGRAVITY_I18N_DATA__|createI18nEngine|__ag_hanhua_engine__|CURSOR CHINESE LOCALIZATION START|injectCursorI18n|__CURSOR_I18N_DATA__|__cursor_hanhua_engine__/;

@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import type { HostId, OmniBoxStateSnapshot, ProxyMode, ProxyStatus, RefreshMode } from '@omnibox/shared';
-import { OmniBoxApiClient, type InterfaceSettingKey, type WorkbenchSettings } from '../api/omniboxClient';
+import type { HostId, GPTBoxStateSnapshot, ProxyMode, ProxyStatus, RefreshMode } from '@gptbox/shared';
+import { GPTBoxApiClient, type InterfaceSettingKey, type WorkbenchSettings } from '../api/gptboxClient';
 import { MaintenanceModal, formatMaintenanceBytes } from '../components/MaintenanceModal';
 import { maskDiagnosticText } from '../lib/privacyMask';
 import {
@@ -15,7 +15,7 @@ import {
 import type { HostRestartFeedback, HostRestartProgress } from './OverviewHostsView';
 
 export interface MoreDiagnosticsViewProps {
-  stateSnapshot: OmniBoxStateSnapshot;
+  stateSnapshot: GPTBoxStateSnapshot;
   privacyMasked: boolean;
   onTogglePrivacy: () => void;
   interfaceSettings: WorkbenchSettings;
@@ -246,7 +246,7 @@ export const MoreDiagnosticsView: React.FC<MoreDiagnosticsViewProps> = ({
   const maintenanceClient = useMemo(() => {
     if (!/^[0-9a-f]{64}$/.test(authTokenInput)) return null;
     try {
-      return new OmniBoxApiClient({ baseUrl: loopbackBaseUrl, accessToken: authTokenInput });
+      return new GPTBoxApiClient({ baseUrl: loopbackBaseUrl, accessToken: authTokenInput });
     } catch {
       return null;
     }

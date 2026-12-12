@@ -164,10 +164,10 @@ export const AboutView: React.FC<AboutViewProps> = ({ checkTick = 0, onUpdateAva
     try {
       const saved = await invokeSetAutoCheckUpdates(next);
       if (mounted.current) setPrefs(saved);
-    } catch (err) {
+    } catch {
       if (mounted.current) {
         setPrefs(previous);
-        setUpdateNotice(err instanceof Error ? err.message : '设置暂时没有保存，请稍候再试。');
+        setUpdateNotice('设置暂时没有保存，请稍候再试。');
       }
     }
   };
@@ -249,12 +249,7 @@ export const AboutView: React.FC<AboutViewProps> = ({ checkTick = 0, onUpdateAva
           <div className="gb-pref-row" style={{ flexWrap: 'wrap' }}>
             <div className="gb-pref-copy">
               <strong>GPTBox 数据目录</strong>
-              <span
-                title={metadata?.dataDir ?? '桌面应用中可查看 GPTBox 数据目录'}
-                style={{ fontFamily: metadata?.dataDir ? 'var(--font-mono)' : undefined }}
-              >
-                {metadata?.dataDir ?? '桌面应用中可查看 GPTBox 数据目录'}
-              </span>
+              <span>存放用量账本和设置</span>
             </div>
             <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6, flexShrink: 0, flexWrap: 'wrap' }}>
               <button
@@ -266,10 +261,8 @@ export const AboutView: React.FC<AboutViewProps> = ({ checkTick = 0, onUpdateAva
                     .then(() => {
                       if (mounted.current) setRuntimeNotice('已在访达中显示数据目录。');
                     })
-                    .catch((err: unknown) => {
-                      if (mounted.current) {
-                        setRuntimeNotice(err instanceof Error ? err.message : '暂时无法打开数据目录。');
-                      }
+                    .catch(() => {
+                      if (mounted.current) setRuntimeNotice('暂时无法打开数据目录。');
                     });
                 }}
               >
@@ -283,7 +276,7 @@ export const AboutView: React.FC<AboutViewProps> = ({ checkTick = 0, onUpdateAva
                   const path = metadata?.dataDir;
                   if (!path) return;
                   void copyText(path).then((copied) => {
-                    if (mounted.current) setRuntimeNotice(copied ? '已复制目录路径。' : path);
+                    if (mounted.current) setRuntimeNotice(copied ? '已复制目录路径。' : '暂时无法复制目录路径，请在访达中查看。');
                   });
                 }}
               >
@@ -315,17 +308,10 @@ export const AboutView: React.FC<AboutViewProps> = ({ checkTick = 0, onUpdateAva
                       if (mounted.current) setRuntimeNotice('暂时无法准备环境与版本信息。');
                       return;
                     }
-                    const brandedText = payload.text.replace(/^OmniBox\b/m, 'GPTBox');
-                    if (payload.copied) {
-                      if (mounted.current) setRuntimeNotice('已复制版本与环境信息。');
-                    } else {
-                      const copied = await copyText(brandedText);
-                      if (mounted.current) setRuntimeNotice(copied ? '已复制版本与环境信息。' : brandedText);
-                    }
-                  } catch (err) {
-                    if (mounted.current) {
-                      setRuntimeNotice(err instanceof Error ? err.message : '暂时无法复制版本与环境信息。');
-                    }
+                    const copied = payload.copied || await copyText(payload.text);
+                    if (mounted.current) setRuntimeNotice(copied ? '已复制版本与环境信息。' : '暂时无法复制版本与环境信息。');
+                  } catch {
+                    if (mounted.current) setRuntimeNotice('暂时无法复制版本与环境信息。');
                   }
                 })();
               }}

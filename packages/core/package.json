@@ -1,5 +1,5 @@
 {
-  "name": "@omnibox/core",
+  "name": "@gptbox/core",
   "version": "0.1.0",
   "private": true,
   "type": "module",
@@ -11,6 +11,6 @@
     "test": "node --experimental-strip-types --test test/*.test.mjs",
     "typecheck": "tsc -p tsconfig.json"
   },
-  "dependencies": { "@omnibox/shared": "*", "@omnibox/cdp-runtime": "*" },
+  "dependencies": { "@gptbox/shared": "*", "@gptbox/cdp-runtime": "*" },
   "devDependencies": { "esbuild": "^0.25.12", "jsdom": "^26.1.0", "@types/node": "^22.15.0", "typescript": "^5.8.3" }
 }

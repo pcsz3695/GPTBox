@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import type { PricingModelRow, PricingSheet, RevalueMode, RevaluePreview } from '@omnibox/shared';
-import type { OmniBoxApiClient } from '../api/omniboxClient';
+import type { PricingModelRow, PricingSheet, RevalueMode, RevaluePreview } from '@gptbox/shared';
+import type { GPTBoxApiClient } from '../api/gptboxClient';
 import { useModalFocusTrap } from '../lib/useModalFocusTrap';
 
 export function PricingFeedModal({
@@ -14,7 +14,7 @@ export function PricingFeedModal({
   onLedgerChanged?: () => void;
   open: boolean;
   onClose: () => void;
-  client: OmniBoxApiClient;
+  client: GPTBoxApiClient;
 }) {
   const [sheet, setSheet] = useState<PricingSheet | null>(null);
   const [query, setQuery] = useState('');

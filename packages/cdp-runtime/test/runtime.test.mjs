@@ -21,7 +21,7 @@ function load(relative, bootKey, boot) {
 }
 
 describe('hud-widget', () => {
-  const hud = load('../runtime/hud-widget.js', '__OMNIBOX_HUD_BOOT__', {
+  const hud = load('../runtime/hud-widget.js', '__GPTBOX_HUD_BOOT__', {
     host: 'antigravity',
     selectors: { composer: { inputBox: '[data-testid="agent-input-box"]' }, pane: { slotAttr: 'data-cascade-id' }, exclude: [] },
   });
@@ -63,7 +63,7 @@ describe('hud-widget', () => {
     assert.match(src, /extractConversationId/);
   });
   it('reads conversation ids from initialRoute, uses Chinese HUD units on Codex, and treats settings as blocked', () => {
-    const hud = load('../runtime/hud-widget.js', '__OMNIBOX_HUD_BOOT__', {
+    const hud = load('../runtime/hud-widget.js', '__GPTBOX_HUD_BOOT__', {
       host: 'codex',
       selectors: JSON.parse(readFileSync(new URL('../selectors/codex.json', import.meta.url), 'utf8')),
     });

@@ -7,7 +7,7 @@ import { MessageChannel } from 'node:worker_threads';
 
 const bundle = await build({
   stdin: {
-    contents: `export { OmniBoxApiClient, parseLedgerTableSummary } from './src/api/omniboxClient.ts';
+    contents: `export { GPTBoxApiClient, parseLedgerTableSummary } from './src/api/gptboxClient.ts';
       export { QuotaLedgerView } from './src/views/QuotaLedgerView.tsx';
       export { createElement, act, StrictMode } from 'react'; export { createRoot } from 'react-dom/client';`,
     resolveDir: fileURLToPath(new URL('../', import.meta.url)), loader: 'ts',
@@ -31,10 +31,17 @@ function harness() {
 const fullTable = {
   records: 2501, uncachedInput: 250100, cacheRead: 50020, cacheWrite: 2501, output: 500200,
   reasoningOutput: 125050, estimatedUsd: 41, estimatedSavedUsd: 8, unpricedRecords: 1,
-  medianTps: 42.5, peakTps: 99,
+  avgTps: 45, medianTps: 42.5, peakTps: 99, weightedAvgTps: 40.5, tpsSamples: 2240,
   byModelEffort: [{ host: 'codex', model: 'gpt-test', effort: 'high', turns: 2501,
     uncachedInput: 250100, cacheRead: 50020, cacheWrite: 2501, output: 500200,
-    estimatedUsd: 41, estimatedSavedUsd: 8, unpricedRecords: 1, avgTps: 45 }],
+    estimatedUsd: 41, estimatedSavedUsd: 8, unpricedRecords: 1, avgTps: 45, tpsSamples: 2240 }],
+};
+
+const emptyTable = {
+  records: 0, uncachedInput: 0, cacheRead: 0, cacheWrite: 0, output: 0,
+  reasoningOutput: 0, estimatedUsd: null, estimatedSavedUsd: null, unpricedRecords: 0,
+  avgTps: null, medianTps: null, peakTps: null, weightedAvgTps: null, tpsSamples: 0,
+  byModelEffort: [], byModel: [],
 };
 
 test('ledger API forwards every filter and preserves full-table reasoning, speed and empty groups', async () => {
@@ -45,7 +52,7 @@ test('ledger API forwards every filter and preserves full-table reasoning, speed
       requested = new URL(url);
       return { ok: true, json: async () => ({ records: [], summary: fullTable, cursorMeteredUsd: null }) };
     };
-    const client = new h.OmniBoxApiClient({ baseUrl: 'http://127.0.0.1:17321', accessToken: '' });
+    const client = new h.GPTBoxApiClient({ baseUrl: 'http://127.0.0.1:17321', accessToken: '' });
     const result = await client.fetchLedgerSummary('week', 2000, 'codex', {
       model: 'gpt-test', effort: 'high', includeSubagents: false,
     });
@@ -57,10 +64,16 @@ test('ledger API forwards every filter and preserves full-table reasoning, speed
     assert.equal(result.summary.reasoningOutput, 125050);
     assert.equal(result.summary.medianTps, 42.5);
     assert.equal(result.summary.peakTps, 99);
+    assert.equal(result.summary.weightedAvgTps, 40.5);
+    assert.equal(result.summary.tpsSamples, 2240);
     assert.equal(result.summary.byModelEffort[0].turns, 2501);
     assert.equal(result.summary.byModelEffort[0].totalTokens, 802821);
     assert.equal(result.summary.byModelEffort[0].avgTps, 45);
-    assert.equal(h.parseLedgerTableSummary({ ...fullTable, records: 0, byModelEffort: [] }).byModelEffort.length, 0);
+    assert.equal(result.summary.byModelEffort[0].tpsSamples, 2240);
+    const empty = h.parseLedgerTableSummary(emptyTable);
+    assert.equal(empty.byModelEffort.length, 0);
+    assert.equal(empty.weightedAvgTps, null);
+    assert.equal(empty.tpsSamples, 0);
   } finally { h.close(); }
 });
 
@@ -97,7 +110,8 @@ test('ledger UI omits Cursor billing card and renders 1:1 GravityBox GPT/Codex u
     assert.match(text, /请求与效率/);
     assert.match(text, /读取 50K Token/);
     assert.match(text, /请求数/);
-    assert.match(text, /42\.5 tok\/s/);
+    assert.match(text, /40\.5 tok\/s/);
+    assert.match(text, /加权均值 · 2,240 次/);
     assert.match(text, /模型用量/);
     assert.match(text, /1 个模型/);
     assert.match(text, /2,501 次请求 · Token 占比 100%/);
@@ -113,8 +127,9 @@ test('ledger UI omits Cursor billing card and renders 1:1 GravityBox GPT/Codex u
     assert.equal(refreshed, 1);
     await h.act(async () => root.render(h.createElement(h.QuotaLedgerView, {
       ...props, ledgerRecords: [], totalRecords: 0, cursorMeteredUsd: null,
-      ledgerSummary: h.parseLedgerTableSummary({ ...fullTable, records: 0, byModelEffort: [], byModel: [] }),
+      ledgerSummary: h.parseLedgerTableSummary(emptyTable),
     })));
+    assert.match(h.win.document.body.textContent, /暂无有效计时样本/);
     assert.match(h.win.document.body.textContent, /暂无模型/);
     assert.match(h.win.document.body.textContent, /当前时间范围暂无 GPT \/ Codex 模型用量记录/);
   } finally { await h.act(async () => root.unmount()); h.close(); }
@@ -127,7 +142,7 @@ test('ledger request caller cancellation aborts the underlying fetch', async () 
       if (init.signal.aborted) reject(init.signal.reason);
       else init.signal.addEventListener('abort', () => reject(init.signal.reason), { once: true });
     });
-    const client = new h.OmniBoxApiClient({ baseUrl: 'http://127.0.0.1:17321', accessToken: '' });
+    const client = new h.GPTBoxApiClient({ baseUrl: 'http://127.0.0.1:17321', accessToken: '' });
     const controller = new AbortController();
     const result = client.fetchLedgerEvents({ query: 'first' }, controller.signal);
     controller.abort(new Error('superseded search'));

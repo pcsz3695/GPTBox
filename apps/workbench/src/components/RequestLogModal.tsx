@@ -1,10 +1,21 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import type { HostId, UsageEventsPage, UsageLedgerRecord } from '@omnibox/shared';
-import type { LedgerEventsQuery } from '../api/omniboxClient';
+import type { HostId, UsageEventsPage, UsageLedgerRecord } from '@gptbox/shared';
+import type { LedgerEventsQuery } from '../api/gptboxClient';
 import { useModalFocusTrap } from '../lib/useModalFocusTrap';
 import { CopyModelIdButton } from './ModelProviderIcon';
 
 const PAGE_SIZE = 50;
+
+export const OUTPUT_SPEED_HINT = '只统计有对应计时的正文输出或原生流式输出，不含等待时间。';
+
+/** A record's billable output may include tokens outside the timed interval. */
+export function outputSpeedSample(record: UsageLedgerRecord) {
+  const tps = record?.tokensPerSecond;
+  const output = record?.speedOutputTokens ?? record?.tokens?.output;
+  if (typeof tps !== 'number' || !Number.isFinite(tps) || tps <= 0 || !Number.isSafeInteger(output) || output <= 0) return null;
+  const seconds = output / tps;
+  return Number.isFinite(seconds) && seconds > 0 ? { tps, output, seconds } : null;
+}
 
 const EFFORT_LABEL: Record<string, string> = {
   none: '无',
@@ -278,7 +289,7 @@ function RequestLog({
             <thead>
               <tr>
                 {['时间', '模型', '未缓存输入', '缓存读取', '缓存写入', '输出', '思考', '输出速率', '等效费用'].map((label) => (
-                  <th key={label} style={{ textAlign: 'left', padding: '6px 8px', borderBottom: '0.5px solid var(--border-subtle, #e6e6ea)', whiteSpace: 'nowrap', fontWeight: 650 }}>
+                  <th key={label} title={label === '输出速率' ? OUTPUT_SPEED_HINT : undefined} style={{ textAlign: 'left', padding: '6px 8px', borderBottom: '0.5px solid var(--border-subtle, #e6e6ea)', whiteSpace: 'nowrap', fontWeight: 650 }}>
                     {label}
                   </th>
                 ))}
@@ -287,10 +298,10 @@ function RequestLog({
             <tbody>
               {items.map((record) => {
                 const tokens = record.tokens;
-                const speed =
-                  typeof record.tokensPerSecond === 'number' && Number.isFinite(record.tokensPerSecond)
-                    ? `${record.tokensPerSecond.toFixed(1)} tok/s`
-                    : '—';
+                const sample = outputSpeedSample(record);
+                const speedTitle = sample
+                  ? `本次计入 ${formatCount(sample.output)} 个输出 Token。${OUTPUT_SPEED_HINT}`
+                  : `本次没有有效计时样本。${OUTPUT_SPEED_HINT}`;
                 return (
                   <tr key={`${record.host}:${record.accountScopeId}:${record.id}`}>
                     <td style={{ padding: '6px 8px', whiteSpace: 'nowrap' }}>{formatWhen(eventTime(record))}</td>
@@ -312,7 +323,9 @@ function RequestLog({
                     <td style={{ padding: '6px 8px' }}>{formatCount(tokens?.cacheWrite)}</td>
                     <td style={{ padding: '6px 8px' }}>{formatCount(tokens?.output)}</td>
                     <td style={{ padding: '6px 8px' }}>{formatCount(tokens?.reasoningOutput)}</td>
-                    <td style={{ padding: '6px 8px', whiteSpace: 'nowrap' }}>{speed}</td>
+                    <td title={speedTitle} style={{ padding: '6px 8px', whiteSpace: 'nowrap' }}>
+                      {sample ? `${sample.tps.toFixed(1)} tok/s` : '—'}
+                    </td>
                     <td style={{ padding: '6px 8px' }}>{formatUsd(record.estimatedUsd, privacyMasked)}</td>
                   </tr>
                 );

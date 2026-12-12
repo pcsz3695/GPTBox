@@ -1,5 +1,5 @@
 {
-  "name": "omnibox-monorepo",
+  "name": "gptbox-monorepo",
   "version": "0.1.0",
   "private": true,
   "type": "module",
@@ -11,7 +11,7 @@
     "node": ">=22.15.0 <23.0.0"
   },
   "scripts": {
-    "build": "npm --workspace @omnibox/core run build && npm --workspace @omnibox/workbench run build",
+    "build": "npm --workspace @gptbox/core run build && npm --workspace @gptbox/workbench run build",
     "poc": "node --experimental-strip-types scripts/check-pocs.mjs",
     "integrate": "npm run build && npm run typecheck && npm test && npm run poc && node --experimental-strip-types scripts/check-packaged-sidecar.mjs",
     "typecheck": "npm run --workspaces --if-present typecheck",

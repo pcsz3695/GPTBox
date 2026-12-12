@@ -1,7 +1,7 @@
 {
   "host": "antigravity",
   "bundleId": "com.google.antigravity",
-  "worldName": "OMNIBOX-isolated-v1",
+  "worldName": "GPTBOX-isolated-v1",
   "blockedPath": "^/(?:onboarding|oauth|auth|login|sign-?in|api|browser|preview)(?:/|$)",
   "allowedPath": "^/(?:$|(?:c|feeds|history|sidecars|customizations|automations|settings|settings-standalone|terminal-standalone|new-project|multi|artifact|s|chatski-connect|forked|view|battle)(?:/|$))",
   "pageOrigin": "https://127.0.0.1",

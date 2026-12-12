@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { refreshDelay } from '../src/policy.ts';
 
 const MINUTE = 60_000;
-const quiet = { codingHomes: { codexHome: '/nonexistent-omnibox-codex', antigravityHome: '/nonexistent-omnibox-agy' } };
+const quiet = { codingHomes: { codexHome: '/nonexistent-gptbox-codex', antigravityHome: '/nonexistent-gptbox-agy' } };
 
 test('refreshDelay follows the six-tier panel, coding, and power table', () => {
   const now = 10 * 60 * MINUTE;
@@ -34,7 +34,7 @@ test('refreshDelay follows the six-tier panel, coding, and power table', () => {
 });
 
 test('coding activity uses session log mtime and does not follow symlinks or read contents', async t => {
-  const root = await mkdtemp(join(tmpdir(), 'omnibox-coding-'));
+  const root = await mkdtemp(join(tmpdir(), 'gptbox-coding-'));
   t.after(() => rm(root, { recursive: true, force: true }));
   const codex = join(root, 'codex');
   const agy = join(root, 'agy');

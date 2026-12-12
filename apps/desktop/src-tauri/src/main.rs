@@ -149,7 +149,7 @@ fn serve_instance_wake(
                 let wake = Arc::clone(&wake);
                 let token = token.clone();
                 if thread::Builder::new()
-                    .name("omnibox-wake-client".into())
+                    .name("gptbox-wake-client".into())
                     .spawn(move || {
                         handle_wake_stream(&mut stream, &token, || wake.fire());
                         active_thread.fetch_sub(1, Ordering::AcqRel);
@@ -266,7 +266,7 @@ fn claim_single_instance(data_dir: &Path) -> Result<Option<InstanceLock>, String
 
 fn main() {
     let data_dir =
-        paths::ensure_omnibox_private_data_dir().expect("GPTBox 暂时无法启动，请查看下方原因");
+        paths::ensure_gptbox_private_data_dir().expect("GPTBox 暂时无法启动，请查看下方原因");
     let instance = match claim_single_instance(&data_dir) {
         Ok(Some(lock)) => lock,
         Ok(None) => return,
@@ -319,7 +319,6 @@ fn main() {
             tray::open_tray_popover,
             tray::open_workbench_window,
             tray::close_gptbox_safely,
-            tray::close_omnibox_safely,
             tray::set_tray_attention,
             autostart::get_launch_preferences,
             autostart::set_launch_at_login,
@@ -372,7 +371,7 @@ mod tests {
                 .unwrap()
                 .as_nanos();
             let root = std::env::temp_dir()
-                .join(format!("omnibox-instance-{}-{nonce}", std::process::id()));
+                .join(format!("gptbox-instance-{}-{nonce}", std::process::id()));
             fs::create_dir_all(&root).unwrap();
             Self(root)
         }

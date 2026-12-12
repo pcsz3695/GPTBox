@@ -17,10 +17,10 @@ function boot(markup, { url = 'https://127.0.0.1:9/c/shell-id', locale } = {}) {
   w.clearTimeout = id => timeouts.delete(id);
   w.setInterval = (fn, ms) => { const id = ++next; intervals.set(id, { fn, ms }); return id; };
   w.clearInterval = id => intervals.delete(id);
-  w.__omniboxHudBridge = raw => reports.push(JSON.parse(raw));
-  w.__OMNIBOX_HUD_BOOT__ = { host: 'antigravity', selectors: ANTIGRAVITY.selectors, ...(locale ? { locale } : {}) };
+  w.__gptboxHudBridge = raw => reports.push(JSON.parse(raw));
+  w.__GPTBOX_HUD_BOOT__ = { host: 'antigravity', selectors: ANTIGRAVITY.selectors, ...(locale ? { locale } : {}) };
   w.eval(source);
-  const api = w.__OMNIBOX_HUD_V1__;
+  const api = w.__GPTBOX_HUD_V1__;
   const inst = [...api.instances.values()][0];
   return {
     w, api, inst, reports, timeouts,

@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 const root = new URL('../', import.meta.url);
 const file = path => fileURLToPath(new URL(path, root));
 await build({
-  entryPoints: { 'omnibox-core': file('packages/core/src/main.ts') },
+  entryPoints: { 'gptbox-core': file('packages/core/src/main.ts') },
   outdir: file('apps/desktop/src-tauri/sidecar'), outExtension: { '.js': '.mjs' },
   bundle: true, format: 'esm', platform: 'node', target: 'node22.15',
   plugins: [{
@@ -19,4 +19,4 @@ await build({
     },
   }],
 });
-await chmod(file('apps/desktop/src-tauri/sidecar/omnibox-core.mjs'), 0o644);
+await chmod(file('apps/desktop/src-tauri/sidecar/gptbox-core.mjs'), 0o644);

@@ -127,7 +127,7 @@ function desktop(h, calls, options = {}) {
           };
         }
         if (command === 'copy_environment_diagnostics') {
-          return { text: 'GPTBox 0.1.0\n数据目录: /tmp/gptbox-data\n', copied: true };
+          return { text: 'GPTBox 0.1.0\n数据目录: 本机默认\n', copied: true };
         }
         throw new Error(command);
       },
@@ -204,7 +204,9 @@ test('about page drives 1:1 GravityBox update check, auto-update switch, finder,
     const text = h.win.document.body.textContent;
     assert.match(text, /版本 0\.1\.0 · macos · aarch64/);
     assert.match(text, /ChatGPT 正式版/);
-    assert.match(text, /\/tmp\/gptbox-data/);
+    assert.match(text, /存放用量账本和设置/);
+    assert.doesNotMatch(h.win.document.body.innerHTML, /\/tmp\/gptbox-data/);
+    assert.equal(copiedText, '');
 
     await h.act(async () => h.win.document.querySelector('[aria-label="自动检查更新"]').click());
     await h.tick();
@@ -219,17 +221,61 @@ test('about page drives 1:1 GravityBox update check, auto-update switch, finder,
     await h.tick();
     assert.equal(copiedText, '/tmp/gptbox-data');
     assert.match(h.win.document.body.textContent, /已复制目录路径/);
+    assert.doesNotMatch(h.win.document.body.innerHTML, /\/tmp\/gptbox-data/);
 
     await h.act(async () => h.button('复制版本与环境信息').click());
     await h.tick();
     assert.equal(calls.some((call) => call.command === 'copy_environment_diagnostics'), true);
     assert.match(h.win.document.body.textContent, /已复制版本与环境信息/);
+    assert.equal(copiedText, '/tmp/gptbox-data', 'native clipboard success needs no fallback write');
 
     await h.act(async () => h.button('检查更新').click());
     await h.tick();
     assert.equal(calls.some((call) => call.command === 'check_for_updates'), true);
     assert.match(h.win.document.body.textContent, /发现新版本 0\.2\.0/);
     assert.match(h.win.document.body.textContent, /优化 ChatGPT 配额同步/);
+  } finally {
+    await h.close();
+  }
+});
+
+test('about page keeps paths out of error messages and copies native diagnostics unchanged on fallback', async () => {
+  const h = harness();
+  desktop(h, []);
+  const core = h.win.__TAURI__.core;
+  const invoke = core.invoke;
+  const failure = new h.win.Error('Access denied /tmp/gptbox-data');
+  const diagnostic = { text: 'GPTBox 0.1.0\n数据目录: 自定义\n', copied: false };
+  let rejectDiagnostics = false;
+  core.invoke = async (command, args) => {
+    if (command === 'open_data_dir' || command === 'set_auto_check_updates') throw failure;
+    if (command === 'copy_environment_diagnostics') {
+      if (rejectDiagnostics) throw failure;
+      return diagnostic;
+    }
+    return invoke(command, args);
+  };
+  let copiedText = '';
+  h.win.navigator.clipboard = { writeText: async text => { copiedText = text; } };
+  const click = async (button, message) => {
+    await h.act(async () => button.click());
+    await h.tick();
+    assert.match(h.win.document.body.textContent, message);
+    assert.doesNotMatch(h.win.document.body.innerHTML, /\/tmp\/gptbox-data/);
+  };
+  try {
+    await h.render(h.AboutView);
+    await h.tick();
+    await click(h.button('复制版本与环境信息'), /已复制版本与环境信息/);
+    assert.equal(copiedText, diagnostic.text);
+    h.win.navigator.clipboard.writeText = async () => { throw failure; };
+    await click(h.button('复制目录路径'), /无法复制目录路径/);
+    await click(h.button('在访达中显示'), /无法打开数据目录/);
+    diagnostic.text = failure.message;
+    await click(h.button('复制版本与环境信息'), /无法复制版本与环境信息/);
+    rejectDiagnostics = true;
+    await click(h.button('复制版本与环境信息'), /无法复制版本与环境信息/);
+    await click(h.win.document.querySelector('[aria-label="自动检查更新"]'), /设置暂时没有保存/);
   } finally {
     await h.close();
   }

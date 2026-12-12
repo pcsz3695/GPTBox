@@ -483,7 +483,7 @@ export class CdpSessionManager {
     // document_start registrations wait for body; already-open pages (and vm tests
     // without a Document) run the boot script immediately.
     return 'if (globalThis.top === globalThis && (' + documentAllowed.toString() + ')(location.href,' + JSON.stringify(policy) +
-      ')) {(function omniboxBootWhenReady(){try{if(typeof document!=="undefined"&&document.readyState==="loading"){document.addEventListener("DOMContentLoaded",omniboxBootWhenReady,{once:true});return;}}catch(e){}\n' +
+      ')) {(function gptboxBootWhenReady(){try{if(typeof document!=="undefined"&&document.readyState==="loading"){document.addEventListener("DOMContentLoaded",gptboxBootWhenReady,{once:true});return;}}catch(e){}\n' +
       this.opts.getBootScript(session.url, session) + '\n})()}';
   }
 
@@ -505,7 +505,7 @@ export class CdpSessionManager {
     const json = JSON.stringify(payload);
     const result = await this.evaluateInIsolatedWorld(
       session,
-      `globalThis.__OMNIBOX_HUD_V1__?.applyMetrics(${json})`,
+      `globalThis.__GPTBOX_HUD_V1__?.applyMetrics(${json})`,
     );
     return result === true;
   }
@@ -539,7 +539,7 @@ export class CdpSessionManager {
         }
         if (isValidExecutionContextId(ctxId)) {
           await session.cdp.evaluate(
-            this.opts.host.i18n ? '(globalThis.__OMNIBOX_I18N_V1__?.dispose(),globalThis.__OMNIBOX_HUD_V1__?.dispose())' : 'globalThis.__OMNIBOX_HUD_V1__?.dispose()',
+            this.opts.host.i18n ? '(globalThis.__GPTBOX_I18N_V1__?.dispose(),globalThis.__GPTBOX_HUD_V1__?.dispose())' : 'globalThis.__GPTBOX_HUD_V1__?.dispose()',
             ctxId,
           );
         }
@@ -597,9 +597,9 @@ export function buildBootScript(params: {
     coverageThreshold: (params.dictionary as { coverageThreshold?: number } | undefined)?.coverageThreshold,
     origin: params.origin,
   };
-  const hudBoot = `globalThis.__OMNIBOX_HUD_BOOT__=${JSON.stringify({ host: params.host, selectors: params.selectors, ...(params.hudLocale ? { locale: params.hudLocale } : {}) })};`;
+  const hudBoot = `globalThis.__GPTBOX_HUD_BOOT__=${JSON.stringify({ host: params.host, selectors: params.selectors, ...(params.hudLocale ? { locale: params.hudLocale } : {}) })};`;
   const i18nBoot = params.host !== 'codex' && params.i18nSource
-    ? `globalThis.__OMNIBOX_BOOT__=${JSON.stringify(boot)};${params.i18nSource}\n`
+    ? `globalThis.__GPTBOX_BOOT__=${JSON.stringify(boot)};${params.i18nSource}\n`
     : '';
   return `${i18nBoot}${hudBoot}\n${params.hudSource}`;
 }

@@ -37,7 +37,7 @@ test('Darwin owner and signed team are verified before contacting either Codex v
 });
 
 test('both OpenAI signing identifiers work for ChatGPT and Codex without relaxing the team or live PID check', async t => {
-  const dir = await mkdtemp(join(tmpdir(), 'omnibox-openai-signature-'));
+  const dir = await mkdtemp(join(tmpdir(), 'gptbox-openai-signature-'));
   t.after(() => rm(dir, { recursive: true, force: true }));
   const requirement = '=anchor apple generic and (identifier "com.openai.codex" or identifier "com.openai.chat") and certificate leaf[subject.OU] = "2DC432GLL2"';
   for (const name of ['ChatGPT', 'Codex']) {
@@ -88,7 +88,7 @@ test('Windows requires a single owner, loopback-only listeners, official executa
 });
 
 test('ASAR manifest version and legacy marker crossing a renderer chunk, outside the last four MiB', async t => {
-  const root = await mkdtemp(join(tmpdir(), 'omnibox-asar-'));
+  const root = await mkdtemp(join(tmpdir(), 'gptbox-asar-'));
   t.after(() => rm(root, { recursive: true, force: true }));
   const dir = join(root, 'Contents', 'Resources'); await mkdir(dir, { recursive: true });
   const manifest = Buffer.from('{"version":"1.2.3"}');
@@ -112,7 +112,7 @@ test('ASAR manifest version and legacy marker crossing a renderer chunk, outside
 });
 
 test('package cache follows realpath and file replacement, edits, and unpacked tree changes', async t => {
-  const dir = await mkdtemp(join(tmpdir(), 'omnibox-cache-'));
+  const dir = await mkdtemp(join(tmpdir(), 'gptbox-cache-'));
   t.after(() => rm(dir, { recursive: true, force: true }));
   const app = join(dir, 'Codex.app'), resources = join(app, 'Contents', 'Resources');
   await mkdir(resources, { recursive: true });
@@ -174,7 +174,7 @@ test('package cache follows realpath and file replacement, edits, and unpacked t
 });
 
 test('incomplete, aborted and changing package inspections cannot become cache hits', async t => {
-  const app = await mkdtemp(join(tmpdir(), 'omnibox-unstable-cache-'));
+  const app = await mkdtemp(join(tmpdir(), 'gptbox-unstable-cache-'));
   t.after(() => rm(app, { recursive: true, force: true }));
   const resources = join(app, 'Contents', 'Resources');
   await mkdir(resources, { recursive: true });
@@ -199,7 +199,7 @@ test('incomplete, aborted and changing package inspections cannot become cache h
 });
 
 test('signature cache invalidates on binary edits but every poll verifies the live macOS PID', async t => {
-  const dir = await mkdtemp(join(tmpdir(), 'omnibox-signature-cache-'));
+  const dir = await mkdtemp(join(tmpdir(), 'gptbox-signature-cache-'));
   t.after(() => rm(dir, { recursive: true, force: true }));
   const app = join(dir, 'Codex.app'), exe = join(app, 'Contents', 'MacOS', 'Codex');
   await mkdir(join(app, 'Contents', 'MacOS'), { recursive: true });
@@ -231,7 +231,7 @@ test('signature cache invalidates on binary edits but every poll verifies the li
 });
 
 test('editing a sealed non-ASAR resource or framework invalidates the signature cache and rejects CDP', async t => {
-  const dir = await mkdtemp(join(tmpdir(), 'omnibox-sealed-resource-cache-'));
+  const dir = await mkdtemp(join(tmpdir(), 'gptbox-sealed-resource-cache-'));
   t.after(() => rm(dir, { recursive: true, force: true }));
   const app = join(dir, 'Codex.app'), exe = join(app, 'Contents', 'MacOS', 'Codex');
   const resource = join(app, 'Contents', 'Resources', 'sealed.js');

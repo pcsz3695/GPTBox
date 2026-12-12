@@ -111,8 +111,8 @@ it('injects HUD into an already-open page through the isolated world without a r
   const boot = page.evaluations.find(e => e.expression.includes('globalThis.booted = true'));
   assert.ok(boot);
   assert.equal(boot.contextId, 7);
-  assert.match(boot.expression, /omniboxBootWhenReady/);
-  assert.match(page.calls.find(c => c.method === 'Page.addScriptToEvaluateOnNewDocument').params.source, /omniboxBootWhenReady/);
+  assert.match(boot.expression, /gptboxBootWhenReady/);
+  assert.match(page.calls.find(c => c.method === 'Page.addScriptToEvaluateOnNewDocument').params.source, /gptboxBootWhenReady/);
 });
 
 it('refreshes SPA registration without reinjecting HUD and detaches forbidden routes immediately', async t => {

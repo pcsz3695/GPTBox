@@ -10,7 +10,7 @@ const bundle = await build({
   stdin: {
     contents: `export { OverviewHostsView } from './src/views/OverviewHostsView.tsx';
       export { MoreDiagnosticsView } from './src/views/MoreDiagnosticsView.tsx';
-      export { normalizeWorkbenchSettings, OmniBoxApiClient } from './src/api/omniboxClient.ts';
+      export { normalizeWorkbenchSettings, GPTBoxApiClient } from './src/api/gptboxClient.ts';
       export { QuotaLedgerView } from './src/views/QuotaLedgerView.tsx';
       export { TrayPopoverSurface } from './src/components/TrayPopoverSurface.tsx';
       export { createElement, act } from 'react';
@@ -417,7 +417,7 @@ test('unknown quota remains unknown and settings HTTP errors never include respo
     assert.equal(bar.getAttribute('aria-valuetext'), '余量未知');
     assert.match(h.win.document.querySelector('.gb-quota-card').textContent, /重置时间未知/);
 
-    const client = new h.OmniBoxApiClient({ baseUrl: 'http://127.0.0.1:17321', accessToken: 'a'.repeat(64) });
+    const client = new h.GPTBoxApiClient({ baseUrl: 'http://127.0.0.1:17321', accessToken: 'a'.repeat(64) });
     h.win.fetch = async () => new Response('Cookie: SID=server-secret', { status: 400 });
     await assert.rejects(client.updateSettings({ privacyMasked: true }), (error) => !error.message.includes('server-secret'));
     h.win.fetch = async () => new Response('Cookie: SID=server-secret');
@@ -436,14 +436,14 @@ test('敏感凭证、Token、Cookie、JWT、本机主目录路径与邮箱脱敏
   ].join('.');
   const rawSecretDump = [
     'Authorization: Bearer sk-' + 'SuperSecretToken'.repeat(3),
-    'X-OmniBox-Access: 8899aabbccddeeff00112233445566778899aabb',
+    'X-GPTBox-Access: 8899aabbccddeeff00112233445566778899aabb',
     'jwt=' + mockJwt,
     'OPENAI_API_KEY=sk-' + 'not-a-valid-key'.repeat(3),
     'GOOGLE_KEY=AIza' + 'fixture'.repeat(5),
     'Cookie: __Secure-1PSID=raw_google_cookie_998877; session_id=abc',
     'cursorAuth/accessToken="cursor_secret_access_token_val_777"',
     '读取路径 /Users/mac_private/.codex/auth.json 与 C:\\Users\\win_private\\AppData\\Roaming\\Cursor\\state.vscdb',
-    '联系邮箱：architect_private@omnibox-corp.dev',
+    '联系邮箱：architect_private@gptbox-corp.dev',
   ].join('\n');
 
   const directRedacted = redactSensitiveText(rawSecretDump);

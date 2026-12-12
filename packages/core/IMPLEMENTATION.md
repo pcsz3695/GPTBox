@@ -22,6 +22,6 @@ node --experimental-strip-types ../../poc/codex/poc_codex_readonly.mjs "$HOME/.c
 
 PoC 在启动时固定每个文件的字节上限。第一遍写入内存账本，第二遍从零偏移重放，最后一遍使用已提交的游标。独立解析器按原始响应编号逐条求和。当所有可计量轮次都有逐响应记录时，同时比较响应数、总输入与总输出。旧格式用已知增量的测试会话验算。扫描范围为 sessions 与 archived_sessions 下的明文 JSONL，未知模型及未收录档位的金额保留为空。
 
-桌面侧可传入 OMNIBOX_PORT、OMNIBOX_DATA_DIR 与本次启动的 64 位十六进制 OMNIBOX_ACCESS_TOKEN。独立启动时由核心生成 32 个随机字节。父进程可通过 Node IPC，或显式指定 --bootstrap-stdio 并使用私有管道，取得连接描述。后台只读取无需系统提示的凭证。
+桌面侧可传入 GPTBOX_PORT、GPTBOX_DATA_DIR 与本次启动的 64 位十六进制 GPTBOX_ACCESS_TOKEN。独立启动时由核心生成 32 个随机字节。父进程可通过 Node IPC，或显式指定 --bootstrap-stdio 并使用私有管道，取得连接描述。后台只读取无需系统提示的凭证。
 
 在仓库根目录运行 `npm run integrate` 可执行构建、类型检查、测试和打包检查。运行 `npm run poc` 只使用临时构造的 Codex 日志。

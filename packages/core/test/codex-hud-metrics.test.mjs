@@ -19,7 +19,7 @@ const log = (id, subagent = false) => [
 ].join('\n');
 
 async function fixture(t) {
-  const home = await mkdtemp(join(tmpdir(), 'omnibox-codex-hud-'));
+  const home = await mkdtemp(join(tmpdir(), 'gptbox-codex-hud-'));
   await mkdir(join(home, 'sessions')); await mkdir(join(home, 'archived_sessions'));
   const store = new StorageEngine(':memory:'), adapter = new CodexAdapter(home);
   t.after(async () => { await adapter.close(); store.close(); await rm(home, { recursive: true, force: true }); });
@@ -43,11 +43,11 @@ test('a blank Codex id never borrows the newest parent, while an explicit id sti
   assert.equal(m.activity, 'idle');
   assert.equal(m.totalTokens, 180);
   assert.equal(m.cacheHitRatio, .4);
-  assert.equal(m.contextFillRatio, .05);
+  assert.equal(m.contextFillRatio, .06);
   assert.equal(m.contextIsApproximate, false);
-  assert.equal(m.contextUsedTokens, 50);
+  assert.equal(m.contextUsedTokens, 60);
   assert.equal(m.contextLimitTokens, 1000);
-  assert.equal(m.peakContextTokens, 100);
+  assert.equal(m.peakContextTokens, 120);
   assert.equal(m.lastStepCacheHitRatio, .4);
   assert.equal(m.modelTimingKnown, true);
   assert.equal(m.stepCount, 2);
@@ -150,11 +150,11 @@ test('Codex uses response model and tier, counts reasoning once and reads native
   ].join('\n'));
   const m = await adapter.hudMetrics('modern', 'pane', store);
   assert.equal(m.modelShortName, 'GPT-6 Astra');
-  assert.equal(m.totalTokens, 1080); assert.equal(m.cacheHitRatio, .2); assert.equal(m.contextFillRatio, .5);
+  assert.equal(m.totalTokens, 1080); assert.equal(m.cacheHitRatio, .2); assert.equal(m.contextFillRatio, .54);
   assert.deepEqual(m.detail.tokens, { uncachedInput: 700, cacheRead: 200, cacheWrite: 100, output: 80, reasoningOutput: 30 });
   assert.equal(m.detail.candidateOutput, 50);
   assert.equal(m.contextIsApproximate, false);
-  assert.equal(m.contextUsedTokens, 1000);
+  assert.equal(m.contextUsedTokens, 1080);
   assert.equal(m.contextLimitTokens, 2000);
   assert.ok(Math.abs(m.detail.estimatedUsd - .0249) < 1e-12);
   assert.ok(Math.abs(m.detail.estimatedSavedUsd - .0036) < 1e-12);
@@ -186,7 +186,7 @@ test('Codex drops context samples after compaction, a model switch or invalid ca
   await writeFile(file, [line('session_meta', { id: 'context' }),
     line('turn_context', { turn_id: 't1', model: 'gpt-5', model_context_window: 1000 }),
     line('token_usage_record', { response_id: 'r1', usage: { input_tokens: 100, output_tokens: 10 } }, 1), ''].join('\n'));
-  assert.equal((await adapter.hudMetrics('context', 'pane', store)).contextFillRatio, .1);
+  assert.equal((await adapter.hudMetrics('context', 'pane', store)).contextFillRatio, .11);
   await appendFile(file, line('compacted', { message: 'summary' }, 2) + '\n');
   assert.equal((await adapter.hudMetrics('context', 'pane', store)).contextFillRatio, null);
   await appendFile(file, [line('turn_context', { turn_id: 't2', model: 'gpt-6-astra' }, 3),
@@ -206,8 +206,8 @@ test('Codex drops context samples after compaction, a model switch or invalid ca
   assert.equal(cleared.contextUsedTokens, null);
   assert.equal(cleared.peakContextTokens, 400);
   assert.deepEqual(cleared.modelStages, [
-    { model: 'gpt-5', turns: 1, compactions: 1, peakRatio: .1 },
-    { model: 'gpt-6-astra', turns: 1, compactions: 0, peakRatio: .2 },
+    { model: 'gpt-5', turns: 1, compactions: 1, peakRatio: .11, isActive: false },
+    { model: 'gpt-6-astra', turns: 1, compactions: 0, peakRatio: .2, isActive: true },
   ]);
 });
 
@@ -295,12 +295,12 @@ test('Codex HUD derives model, tool, TTFT and context stages from JSONL event ti
   assert.equal(timed.tokensPerSecond, null);
   assert.equal(timed.contextUsedTokens, null);
   assert.equal(timed.contextIsApproximate, true);
-  assert.equal(timed.peakContextTokens, 100);
+  assert.equal(timed.peakContextTokens, 120);
   assert.equal(timed.compactionCount, 1);
   assert.equal(timed.detail.tokens.reasoningOutput, 5);
   assert.equal(timed.detail.candidateOutput, 15);
   assert.equal(timed.contextSegments.sys + timed.contextSegments.tool + timed.contextSegments.msg, 0);
   assert.deepEqual(timed.modelStages, [
-    { model: 'gpt-5', turns: 1, compactions: 1, peakRatio: .1 },
+    { model: 'gpt-5', turns: 1, compactions: 1, peakRatio: .12, isActive: true },
   ]);
 });

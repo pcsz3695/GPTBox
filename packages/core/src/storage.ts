@@ -31,7 +31,7 @@ function privateDb(directory: string) {
   // Check the whole path before opening a file or creating any directory.
   for (let p = dir; ;) {
     if (hostRoots.has(homeHash(p)) || (process.platform === 'darwin' && p.toLowerCase().endsWith('.app')))
-      throw new Error('OmniBox 数据目录与宿主目录重叠');
+      throw new Error('GPTBox 数据目录与宿主目录重叠');
     if (lstatSync(p, { throwIfNoEntry: false })?.isSymbolicLink()) {
       const systemAlias = process.platform === 'darwin' && p !== dir &&
         ((p === '/tmp' && realpathSync(p) === '/private/tmp') || (p === '/var' && realpathSync(p) === '/private/var'));
@@ -77,11 +77,13 @@ export function ledgerParserHash(host: 'codex' | 'antigravity') {
 const LEDGER_AT = `coalesce(nullif(json_extract(data,'$.finishedAtMs'),0), json_extract(data,'$.startedAtMs'))`;
 const LEDGER_MODEL = `coalesce(nullif(data->>'$.model',''),'unknown')`;
 const LEDGER_EFFORT = `coalesce(nullif(data->>'$.effort',''),'unspecified')`;
-// Adapters emit speed only from streaming timing. Recover its duration here, never from wall-clock timestamps.
+// A text interval can cover only the visible part of a response. Use the
+// matching numerator to recover seconds, never the response's billable total.
+const SPEED_OUTPUT = `coalesce(data->>'$.speedOutputTokens',data->>'$.tokens.output')`;
 const LEDGER_SPEED = `CASE WHEN json_type(data,'$.tokensPerSecond') IN ('integer','real')
   AND data->>'$.tokensPerSecond'>0 AND json_type(data,'$.tokens.output') IN ('integer','real')
-  AND data->>'$.tokens.output'>=10
-  AND 1.0*(data->>'$.tokens.output')/(data->>'$.tokensPerSecond')>=0.1 THEN data->>'$.tokensPerSecond' END`;
+  AND ${SPEED_OUTPUT} BETWEEN 10 AND (data->>'$.tokens.output')
+  AND 1.0*${SPEED_OUTPUT}/(data->>'$.tokensPerSecond')>=0.1 THEN data->>'$.tokensPerSecond' END`;
 export interface LedgerFilters {
   model?: string;
   effort?: string;
@@ -200,9 +202,10 @@ function tokenTotal(tokens: UsageLedgerRecord['tokens'] | undefined) {
 }
 
 function nativeSpan(e: EvidenceSpan): EvidenceSpan {
-  if (!e.itemId.startsWith('omnibox-slice:')) return e;
+  const prefix = ['gptbox-slice:', 'omnibox-slice:'].find(key => e.itemId.startsWith(key));
+  if (!prefix) return e;
   let view;
-  try { view = JSON.parse(Buffer.from(e.itemId.slice(14), 'base64url').toString()); } catch { /* invalid encoding */ }
+  try { view = JSON.parse(Buffer.from(e.itemId.slice(prefix.length), 'base64url').toString()); } catch { /* invalid encoding */ }
   if (!Array.isArray(view) || typeof view[0] !== 'string' || !Number.isSafeInteger(view[1]) || view[1] < 0)
     throw new Failure('invalid', '证据视图无效');
   return { ...e, itemId: view[0], startCodePoint: e.startCodePoint + view[1], endCodePoint: e.endCodePoint + view[1] };
@@ -460,6 +463,18 @@ export class StorageEngine {
         this.rememberRateLock(usage);
         return 1;
       }
+      // Fill only missing timing on an exact response match. The stored
+      // billing record, its price lock and any revaluation stay untouched.
+      if (usage.host === 'codex' && usage.id.startsWith('response:') && old.tokensPerSecond == null &&
+        old.conversationId === usage.conversationId && old.turnId === usage.turnId &&
+        old.tokens?.output === usage.tokens.output && usage.speedOutputTokens != null &&
+        Number.isSafeInteger(usage.speedOutputTokens) && usage.speedOutputTokens >= 10 &&
+        usage.speedOutputTokens <= usage.tokens.output && usage.tokensPerSecond != null &&
+        Number.isFinite(usage.tokensPerSecond) && usage.tokensPerSecond > 0 &&
+        usage.speedOutputTokens / usage.tokensPerSecond >= 0.1) {
+        this.db.prepare(`UPDATE usage_ledger SET data=json_set(data,'$.tokensPerSecond',?,'$.speedOutputTokens',?)
+          WHERE host=? AND scope=? AND id=?`).run(usage.tokensPerSecond, usage.speedOutputTokens, usage.host, usage.accountScopeId, usage.id);
+      }
     }
     if(signature){
       const key=[usage.host,usage.accountScopeId,signature];
@@ -492,6 +507,14 @@ export class StorageEngine {
     const inserted = Number(this.db.prepare('INSERT OR IGNORE INTO usage_ledger VALUES(?,?,?,?)').run(usage.host, usage.accountScopeId, usage.id, JSON.stringify(usage)).changes);
     if (inserted) this.rememberRateLock(usage);
     return inserted;
+  }
+  /** Only repair rows already attributed to this verified Codex child thread. */
+  backfillCodexSubagent(scope: string, conversationId: string): number {
+    if (!scope || !conversationId) return 0;
+    return Number(this.db.prepare(
+      `UPDATE usage_ledger SET data=json_set(data,'$.isSubagent',json('true'))
+       WHERE host='codex' AND scope=? AND json_extract(data,'$.conversationId')=? AND coalesce(data->>'$.isSubagent',0)=0`,
+    ).run(scope, conversationId).changes);
   }
   backfillClientSource(host: string, scope: string, conversationId: string, clientSource: 'cli' | 'desktop'): number {
     if (!conversationId) return 0;
@@ -590,8 +613,8 @@ export class StorageEngine {
     const todayByModel = modelsFor(todayWhere.where, todayWhere.values);
     const inputTokens = countOf(totals.uncachedInput) + countOf(totals.cacheRead) + countOf(totals.cacheWrite);
     const weighted = options.trayOnly ? { duration: 0, output: 0 } : this.db.prepare(`SELECT
-      sum(CASE WHEN ${LEDGER_SPEED} IS NOT NULL THEN data->>'$.tokens.output' END) AS output,
-      sum(CASE WHEN ${LEDGER_SPEED} IS NOT NULL THEN 1.0*(data->>'$.tokens.output')/(${LEDGER_SPEED}) END) AS duration
+      sum(CASE WHEN ${LEDGER_SPEED} IS NOT NULL THEN ${SPEED_OUTPUT} END) AS output,
+      sum(CASE WHEN ${LEDGER_SPEED} IS NOT NULL THEN 1.0*${SPEED_OUTPUT}/(${LEDGER_SPEED}) END) AS duration
       FROM usage_ledger WHERE ${where}`).get(...values)!;
     const duration = countOf(weighted.duration);
     const spanTotals = (bounds?: { since?: number; until?: number }): LedgerAllTimeTotals & Partial<LedgerTodayTotals> => {
@@ -782,7 +805,7 @@ export class StorageEngine {
       const meta = parse(row), start = Number(row.start);
       // The workbench selects code points relative to snippet. Encode its exact projection
       // when the SQL excerpt starts mid-item; drafts resolve it back to native coordinates.
-      const itemId = start ? 'omnibox-slice:' + Buffer.from(JSON.stringify([meta.itemId, start])).toString('base64url') : meta.itemId;
+      const itemId = start ? 'gptbox-slice:' + Buffer.from(JSON.stringify([meta.itemId, start])).toString('base64url') : meta.itemId;
       return { ...meta, itemId, sourceItemId: meta.itemId, snippet: row.snippet, snippetStartCodePoint: start };
     });
   }
@@ -795,7 +818,7 @@ export class StorageEngine {
     if (!row || parse(row).projection !== e.projection) return null;
     // Normalize this response to native coordinates, even when the original query used a shorter slice.
     return { ...parse(row), sourceItemId: e.itemId, snippetStartCodePoint: start,
-      itemId: 'omnibox-slice:' + Buffer.from(JSON.stringify([e.itemId, start])).toString('base64url'), snippet: String(row.snippet) };
+      itemId: 'gptbox-slice:' + Buffer.from(JSON.stringify([e.itemId, start])).toString('base64url'), snippet: String(row.snippet) };
   }
 
   createHandoff(title: string, sourceHost: HostId, targetHost: HostId, evidences: EvidenceSpan[], supplied?: {

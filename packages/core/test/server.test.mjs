@@ -34,9 +34,9 @@ test('authorized loopback routes, stale timestamps, isolated identities and evid
   assert.equal(host, '127.0.0.1');
   assert.match(token, /^[0-9a-f]{64}$/);
   const get = (path, method = 'GET', data, extra = {}) => fetch('http://127.0.0.1:' + port + path, {
-    method, headers: { 'x-omnibox-access': token, 'Content-Type': 'application/json', ...extra }, body: data === undefined ? undefined : JSON.stringify(data)
+    method, headers: { 'x-gptbox-access': token, 'Content-Type': 'application/json', ...extra }, body: data === undefined ? undefined : JSON.stringify(data)
   });
-  assert.equal((await get(P.STATE, 'GET', undefined, { 'x-omnibox-access': 'wrong' })).status, 401);
+  assert.equal((await get(P.STATE, 'GET', undefined, { 'x-gptbox-access': 'wrong' })).status, 401);
   assert.equal((await get(P.STATE, 'GET', undefined, { Origin: 'https://example.invalid' })).status, 403);
   assert.equal((await get(P.STATE, 'GET', undefined, { Origin: 'null' })).status, 403);
   assert.equal((await get(P.STATE, 'GET', undefined, { Origin: 'tauri://localhost' })).status, 200);
@@ -79,27 +79,27 @@ test('authorized loopback routes, stale timestamps, isolated identities and evid
   assert.equal(updatedSettings.antigravityLocale, undefined);
 });
 test('desktop launcher can authenticate with its own bootstrap token; stdout contains no token', async (t) => {
-  const dir = await realpath(await mkdtemp(join(tmpdir(), 'omnibox-sidecar-')));
+  const dir = await realpath(await mkdtemp(join(tmpdir(), 'gptbox-sidecar-')));
   t.after(() => rm(dir, { recursive: true, force: true }));
   const db = new StorageEngine(dir);
   db.setPreference('refreshMode', 'manual_only');
   db.close();
   const token = 'ac'.repeat(32);
   const child = spawn(process.execPath, ['--experimental-strip-types', fileURLToPath(new URL('../src/main.ts', import.meta.url))], {
-    env: { ...process.env, OMNIBOX_BYPASS_ONLY: '1', OMNIBOX_ACCESS_TOKEN: token, OMNIBOX_DATA_DIR: dir, OMNIBOX_PORT: '0' }, stdio: ['ignore', 'pipe', 'pipe']
+    env: { ...process.env, GPTBOX_BYPASS_ONLY: '1', GPTBOX_ACCESS_TOKEN: token, GPTBOX_DATA_DIR: dir, GPTBOX_PORT: '0' }, stdio: ['ignore', 'pipe', 'pipe']
   });
   const closed = once(child, 'exit');
   t.after(async () => { child.kill(); await closed; });
   const first = await Promise.race([once(child.stdout, 'data').then(([b]) => String(b)), closed.then(() => { throw new Error('sidecar exited before ready'); })]);
   assert.ok(!first.includes(token));
   const port = first.match(/127\.0\.0\.1:(\d+)/)[1];
-  const response = await fetch('http://127.0.0.1:' + port + P.STATE, { headers: { 'X-OmniBox-Access': token } });
+  const response = await fetch('http://127.0.0.1:' + port + P.STATE, { headers: { 'X-GPTBox-Access': token } });
   assert.equal(response.status, 200);
   assert.equal((await response.json()).refreshMode, 'manual_only');
 });
 
 test('HUD preference survives a core restart while legacy language preferences are ignored', async t => {
-  const dir = await realpath(await mkdtemp(join(tmpdir(), 'omnibox-settings-restart-')));
+  const dir = await realpath(await mkdtemp(join(tmpdir(), 'gptbox-settings-restart-')));
   t.after(() => rm(dir, { recursive: true, force: true }));
   const starts = [], changes = [];
   const runtime = { start: (...args) => starts.push(args), configure: (...args) => changes.push(args), close: async () => {} };
@@ -107,7 +107,7 @@ test('HUD preference survives a core restart while legacy language preferences a
   try {
     const { port, token } = await server.start();
     const result = await fetch('http://127.0.0.1:' + port + P.SETTINGS, {
-      method: 'PATCH', headers: { 'x-omnibox-access': token, 'content-type': 'application/json' },
+      method: 'PATCH', headers: { 'x-gptbox-access': token, 'content-type': 'application/json' },
       body: JSON.stringify({ cursorI18n: false, hudEnabled: true, antigravityLocale: 'zh-CN' }),
     });
     assert.equal(result.status, 200);

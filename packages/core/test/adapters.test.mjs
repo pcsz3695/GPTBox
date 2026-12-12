@@ -39,7 +39,7 @@ test('scheduler covers all six periods, manual mode and power override', () => {
 const fakeJWT = claims => 'e30.' + Buffer.from(JSON.stringify(claims)).toString('base64url') + '.sig';
 const context = { gate: new CredentialGate(), manual: false };
 test('Codex uses primary, falls back only on authentication, leaves fixture auth unchanged', async (t) => {
-  const dir = await mkdtemp(join(tmpdir(), 'omnibox-auth-'));
+  const dir = await mkdtemp(join(tmpdir(), 'gptbox-auth-'));
   t.after(() => rm(dir, { recursive: true, force: true }));
   const content = JSON.stringify({ tokens: { access_token: fakeJWT({ sub: 'fixture' }), account_id: 'id' } }), file = join(dir, 'auth.json');
   await writeFile(file, content);
@@ -78,14 +78,14 @@ test('refresh gate enforces background policy, one manual prompt across provider
 });
 test('read-only app-server child uses only quota RPC and an isolated home', { skip: process.platform === 'win32' }, async (t) => {
   const { appServerQuota } = await import('../src/adapters/codex/app-server.ts');
-  const root = await mkdtemp(join(tmpdir(), 'omnibox-rpc-'));
+  const root = await mkdtemp(join(tmpdir(), 'gptbox-rpc-'));
   t.after(() => rm(root, { recursive: true, force: true }));
   await writeFile(join(root, 'package.json'), JSON.stringify({ type: 'commonjs' }));
   const fake = join(root, 'codex'), path = process.env.PATH;
   await writeFile(fake, `#!${process.execPath}
 const fs=require('node:fs'),rl=require('node:readline').createInterface({input:process.stdin});
 const args=process.argv.slice(2),auth=JSON.parse(fs.readFileSync('auth.json','utf8'));
-if(process.cwd()===process.env.HOME || process.env.OMNIBOX_ACCESS_TOKEN || auth.tokens.refresh_token!==''
+if(process.cwd()===process.env.HOME || process.env.GPTBOX_ACCESS_TOKEN || auth.tokens.refresh_token!==''
   || !args.includes('read-only') || !args.includes('never') || !args.includes('cli_auth_credentials_store="file"'))process.exit(2);
 rl.on('line',line=>{const q=JSON.parse(line);
   if(q.method==='initialize')console.log(JSON.stringify({id:q.id,result:{}}));
@@ -106,7 +106,7 @@ test('quotaWindow keeps millisecond timestamps and Chinese window labels', () =>
   assert.equal(quotaWindow('weekly', '每周', 10, 1700000000).resetAtIso, new Date(1700000000 * 1000).toISOString());
 });
 test('Codex quota cancellation reaches the transport without starting its fallback', async t => {
-  const dir = await mkdtemp(join(tmpdir(), 'omnibox-cancel-quota-'));
+  const dir = await mkdtemp(join(tmpdir(), 'gptbox-cancel-quota-'));
   t.after(() => rm(dir, { recursive: true, force: true }));
   await writeFile(join(dir, 'auth.json'), JSON.stringify({ tokens: { access_token: fakeJWT({ sub: 'fixture' }) } }));
   let started, received, fallback = 0;
@@ -129,7 +129,7 @@ test('Codex quota cancellation reaches the transport without starting its fallba
 test('aborting the quota subprocess reaps even an unresponsive child and removes its private home', { skip: process.platform === 'win32' }, async t => {
   const { appServerQuota } = await import('../src/adapters/codex/app-server.ts');
   const { setTimeout: delay } = await import('node:timers/promises');
-  const root = await mkdtemp(join(tmpdir(), 'omnibox-cancel-rpc-'));
+  const root = await mkdtemp(join(tmpdir(), 'gptbox-cancel-rpc-'));
   t.after(() => rm(root, { recursive: true, force: true }));
   await writeFile(join(root, 'package.json'), JSON.stringify({ type: 'commonjs' }));
   const marker = join(root, 'started.json'), savedPath = process.env.PATH;

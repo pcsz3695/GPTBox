@@ -9,7 +9,7 @@ const bundle = await build({
   stdin: {
     contents: `export { App } from './src/App.tsx';
       export { PricingFeedModal } from './src/components/PricingFeedModal.tsx';
-      export { collectLedgerEvents } from './src/api/omniboxClient.ts';
+      export { collectLedgerEvents } from './src/api/gptboxClient.ts';
       export { MoreDiagnosticsView } from './src/views/MoreDiagnosticsView.tsx';
       export { SafeRestartModal } from './src/components/SafeRestartModal.tsx';
       export { createElement, act } from 'react'; export { createRoot } from 'react-dom/client';`,
@@ -50,7 +50,7 @@ const sourceHit = {
   ...hit(),
   sourceItemId: 'message',
   snippetStartCodePoint: 100,
-  itemId: 'omnibox-slice:' + Buffer.from(JSON.stringify(['message', 100])).toString('base64url'),
+  itemId: 'gptbox-slice:' + Buffer.from(JSON.stringify(['message', 100])).toString('base64url'),
 };
 const state = {
   version: '0.1.0',
@@ -218,12 +218,12 @@ test('native probes run alongside daemon requests and hidden tray waits for show
     await tray.render(tray.App);
     await tray.tick();
     assert.equal(td.requests.length, 0);
-    await tray.act(async () => td.emit('omnibox://tray-visibility', true));
+    await tray.act(async () => td.emit('gptbox://tray-visibility', true));
     await tray.tick();
     assert.ok(td.requests.includes('/api/v1/state'));
-    await tray.act(async () => td.emit('omnibox://tray-visibility', false));
+    await tray.act(async () => td.emit('gptbox://tray-visibility', false));
     const before = td.requests.length;
-    await tray.act(async () => td.emit('omnibox://refresh-quotas', null));
+    await tray.act(async () => td.emit('gptbox://refresh-quotas', null));
     await tray.tick();
     assert.equal(td.requests.length, before);
   } finally {
@@ -258,7 +258,7 @@ test('new tray visibility event wins over a delayed initial visibility query', a
   try {
     await h.render(h.App);
     await h.tick();
-    await h.act(async () => d.emit('omnibox://tray-visibility', true));
+    await h.act(async () => d.emit('gptbox://tray-visibility', true));
     await h.tick();
     await h.act(async () => visibility.resolve(false));
     await h.tick();
@@ -446,9 +446,9 @@ test('hiding the tray cancels a pending full-ledger read without replacing a lat
     await h.render(h.App);
     await h.tick();
     assert.ok(signal);
-    await h.act(async () => d.emit('omnibox://tray-visibility', false));
+    await h.act(async () => d.emit('gptbox://tray-visibility', false));
     assert.equal(signal.aborted, true);
-    await h.act(async () => d.emit('omnibox://tray-visibility', true));
+    await h.act(async () => d.emit('gptbox://tray-visibility', true));
     await h.tick();
     await h.act(async () =>
       pending.resolve(
@@ -652,8 +652,8 @@ test('reopening the tray popover keeps previous summary visible while revalidati
     await h.tick();
     const costTile = () => h.win.document.querySelectorAll('.tray-metrics-grid dd')[2]?.textContent;
     assert.equal(costTile(), '$12.34');
-    await h.act(async () => d.emit('omnibox://tray-visibility', false));
-    await h.act(async () => d.emit('omnibox://tray-visibility', true));
+    await h.act(async () => d.emit('gptbox://tray-visibility', false));
+    await h.act(async () => d.emit('gptbox://tray-visibility', true));
     await h.tick();
     // Stale-while-revalidate: previous summary stays visible instead of flashing back to '—'
     assert.equal(costTile(), '$12.34');

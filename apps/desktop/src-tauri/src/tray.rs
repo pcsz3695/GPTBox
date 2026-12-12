@@ -188,7 +188,7 @@ fn resolve_menu_command(id: &str) -> Option<MenuCommand> {
         "open_chatgpt" | "tray_open_chatgpt" => Some(MenuCommand::OpenChatgpt),
         "check_updates" | "tray_check_updates" => Some(MenuCommand::CheckUpdates),
         "refresh_quotas_now" => Some(MenuCommand::RefreshQuotas),
-        "quit_gptbox" | "tray_quit_gptbox" | "quit_omnibox" => Some(MenuCommand::Quit),
+        "quit_gptbox" | "tray_quit_gptbox" => Some(MenuCommand::Quit),
         _ => None,
     }
 }
@@ -212,7 +212,7 @@ pub(crate) fn show_window_error(app: &AppHandle, message: &str) {
     };
     if !window.is_visible().unwrap_or(false) {
         if window.show().is_ok() && window.label() == TRAY_WINDOW_LABEL {
-            let _ = app.emit_to(TRAY_WINDOW_LABEL, "omnibox://tray-visibility", true);
+            let _ = app.emit_to(TRAY_WINDOW_LABEL, "gptbox://tray-visibility", true);
         }
         let _ = window.set_focus();
     }
@@ -221,9 +221,9 @@ pub(crate) fn show_window_error(app: &AppHandle, message: &str) {
     let text = serde_json::to_string(message).expect("serialize message");
     let script = format!(
         r#"(() => {{
-        document.getElementById('omnibox-native-error')?.remove();
+        document.getElementById('gptbox-native-error')?.remove();
         const panel = document.createElement('div');
-        panel.id = 'omnibox-native-error';
+        panel.id = 'gptbox-native-error';
         panel.setAttribute('role', 'alert');
         panel.style.cssText = 'position:fixed;z-index:2147483647;left:12px;right:12px;bottom:12px;padding:16px;border:1px solid #b45309;border-radius:12px;background:#fffbeb;color:#422006;font:14px/1.6 system-ui;box-shadow:0 6px 24px #0003';
         const text = document.createElement('p');
@@ -430,10 +430,10 @@ pub fn show_tray_popover_at_tab(
     win.show()
         .map_err(|e| user_error("暂时无法展开快速查看窗口，请再点一次托盘图标", e))?;
     let _ = win.set_focus();
-    let _ = app.emit_to(TRAY_WINDOW_LABEL, "omnibox://tray-visibility", true);
+    let _ = app.emit_to(TRAY_WINDOW_LABEL, "gptbox://tray-visibility", true);
     let _ = app.emit_to(
         TRAY_WINDOW_LABEL,
-        "omnibox://tray-tab",
+        "gptbox://tray-tab",
         TrayTabSwitchPayload { tab: tab.as_str() },
     );
     Ok(())
@@ -444,7 +444,7 @@ static TRAY_PRESS_DISMISSES: AtomicBool = AtomicBool::new(false);
 
 fn hide_tray_popover(window: &tauri::WebviewWindow) {
     if window.hide().is_ok() {
-        let _ = window.emit_to(TRAY_WINDOW_LABEL, "omnibox://tray-visibility", false);
+        let _ = window.emit_to(TRAY_WINDOW_LABEL, "gptbox://tray-visibility", false);
     }
 }
 
@@ -470,7 +470,7 @@ pub fn toggle_tray_popover(app: &AppHandle, click_pos: PhysicalPosition<f64>) {
     lock_tray_popover_size(app);
     if win.show().is_ok() {
         let _ = win.set_focus();
-        let _ = app.emit_to(TRAY_WINDOW_LABEL, "omnibox://tray-visibility", true);
+        let _ = app.emit_to(TRAY_WINDOW_LABEL, "gptbox://tray-visibility", true);
     }
 }
 
@@ -572,7 +572,7 @@ fn focus_workbench_action(
     let _ = win.set_focus();
     // 新建窗口从 URL 读取目标页面，避免在前端还未监听事件时丢失导航。
     if let Some(view) = view.filter(|_| !created) {
-        app.emit_to(WORKBENCH_WINDOW_LABEL, "omnibox://workbench-view", view)
+        app.emit_to(WORKBENCH_WINDOW_LABEL, "gptbox://workbench-view", view)
             .map_err(|e| {
                 user_error(
                     "工作台已打开，暂时无法切换页面，请在工作台中选择所需页面",
@@ -633,7 +633,7 @@ fn execute_menu_command(app_handle: &AppHandle, command: MenuCommand) {
         MenuCommand::CheckUpdates => open_menu_destination(app_handle, "about", "check-updates"),
         MenuCommand::RefreshQuotas => {
             if let Err(err) =
-                app_handle.emit_to(WORKBENCH_WINDOW_LABEL, "omnibox://refresh-quotas", ())
+                app_handle.emit_to(WORKBENCH_WINDOW_LABEL, "gptbox://refresh-quotas", ())
             {
                 show_window_error(app_handle, &user_error("配额暂时无法刷新，请稍候再试", err));
             }
@@ -722,7 +722,7 @@ pub fn setup_system_tray(app: &AppHandle) -> Result<(), String> {
     )
     .map_err(tray_err)?;
 
-    let tray_builder = TrayIconBuilder::with_id("omnibox-tray");
+    let tray_builder = TrayIconBuilder::with_id("gptbox-tray");
     #[cfg(target_os = "macos")]
     let tray_builder = tray_builder.icon_templated(build_gptbox_tray_rgba_icon(true));
     #[cfg(not(target_os = "macos"))]
@@ -871,7 +871,7 @@ pub fn setup_system_tray(app: &AppHandle) -> Result<(), String> {
 
 fn apply_tray_icon(app: &AppHandle, alert: bool, tooltip: &str) -> Result<(), String> {
     let tray = app
-        .tray_by_id("omnibox-tray")
+        .tray_by_id("gptbox-tray")
         .ok_or_else(|| "托盘图标暂时不可用，请重新打开 GPTBox 后再试".to_string())?;
     if alert {
         tray.set_icon(Some(compose_tray_icon(false, true)))
@@ -935,11 +935,6 @@ pub fn close_gptbox_safely(app: AppHandle, sidecar: State<'_, SidecarManager>) {
     mark_exiting();
     sidecar.shutdown();
     app.exit(0);
-}
-
-#[tauri::command]
-pub fn close_omnibox_safely(app: AppHandle, sidecar: State<'_, SidecarManager>) {
-    close_gptbox_safely(app, sidecar);
 }
 
 #[cfg(test)]

@@ -543,7 +543,7 @@ export class MaintenanceService {
       add('session-db', await this.mainSessionBytes(root));
     }
     const stateDir = await usableDirectory(this.roots.stateDir);
-    if (stateDir) add('omnibox-state', await bytesNoFollow(stateDir, join(stateDir, 'maintenance-trash')));
+    if (stateDir) add('gptbox-state', await bytesNoFollow(stateDir, join(stateDir, 'maintenance-trash')));
     return PROTECTED_CORE_ITEMS.map(item => ({ id: item.id, title: item.title, bytes: totals.get(item.id) ?? 0, protected: true as const }));
   }
 
@@ -610,7 +610,7 @@ export function defaultMaintenanceRoots(env: NodeJS.ProcessEnv = process.env, ho
     : process.platform === 'win32'
       ? (env.APPDATA || join(home, 'AppData', 'Roaming'))
       : (env.XDG_CONFIG_HOME || join(home, '.config'));
-  const stateDir = env.OMNIBOX_DATA_DIR
+  const stateDir = (env.GPTBOX_DATA_DIR ?? env.OMNIBOX_DATA_DIR)
     || (process.platform === 'darwin'
       ? join(support, 'dev.omnibox.desktop')
       : process.platform === 'win32'

@@ -50,11 +50,11 @@ test('GPTBox orchestrator manages only Codex and never injects i18n engine', asy
   await runtime.configure('zh-CN', false);
   assert.deepEqual([...runtime.managers.keys()], ['codex']);
   const codex = runtime.managers.get('codex'); codex.endpoint = { pid: 1, legacyPatch: false };
-  assert.ok(!codex.opts.getBootScript().includes('omniboxI18nEngine'));
+  assert.ok(!codex.opts.getBootScript().includes('gptboxI18nEngine'));
 });
 
 test('newest blank Codex parent session clears anonymous HUD instead of falling back to an older conversation', async t => {
-  const home = await mkdtemp(join(tmpdir(), 'omnibox-blank-codex-'));
+  const home = await mkdtemp(join(tmpdir(), 'gptbox-blank-codex-'));
   await mkdir(join(home, 'sessions'));
   const store = new StorageEngine(':memory:'), adapter = new CodexAdapter(home);
   t.after(async () => { await adapter.close(); store.close(); await rm(home, { recursive: true, force: true }); });

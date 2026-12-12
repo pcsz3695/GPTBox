@@ -1,4 +1,4 @@
-import type { QuotaPace, QuotaWindow } from '@omnibox/shared';
+import type { QuotaPace, QuotaWindow } from '@gptbox/shared';
 import { remainingPercent } from '../lib/privacyMask';
 
 function finiteNonnegative(value: unknown): value is number {

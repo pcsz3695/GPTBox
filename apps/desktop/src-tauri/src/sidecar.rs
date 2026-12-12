@@ -1,6 +1,7 @@
-use crate::paths::{atomic_write_private_file, ensure_omnibox_private_data_dir};
+use crate::paths::{atomic_write_private_file, ensure_gptbox_private_data_dir};
 use crate::system::{output_before, user_error};
 use serde::{Deserialize, Serialize};
+#[cfg(windows)]
 use std::env;
 use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
@@ -28,7 +29,7 @@ const RESTARTING_MESSAGE: &str = "本地服务意外退出，正在重新连接"
 pub struct LoopbackConnectionInfo {
     /// 严格仅绑定 127.0.0.1 的回环控制面地址
     pub base_url: String,
-    /// 启动期随机生成的 256-bit 一次性鉴权口令（对应请求头 `X-OmniBox-Access`）
+    /// 启动期随机生成的 256-bit 一次性鉴权口令（对应请求头 `X-GPTBox-Access`）
     pub access_token: String,
     pub daemon_running: bool,
     pub pid: Option<u32>,
@@ -59,13 +60,13 @@ struct SidecarInner {
 
 impl SidecarManager {
     pub fn new() -> Result<Self, String> {
-        let data_dir = ensure_omnibox_private_data_dir()?;
-        let port = env::var("OMNIBOX_PORT")
+        let data_dir = ensure_gptbox_private_data_dir()?;
+        let port = crate::system::app_var("PORT")
             .ok()
             .and_then(|v| v.parse::<u16>().ok())
             .unwrap_or(0);
 
-        let access_token = match env::var("OMNIBOX_ACCESS_TOKEN") {
+        let access_token = match crate::system::app_var("ACCESS_TOKEN") {
             Ok(existing)
                 if existing.len() == 64
                     && existing
@@ -463,16 +464,16 @@ fn spawn_sidecar(spec: &SpawnSpec) -> Result<(Child, u16), String> {
     if let Some(work_dir) = spec.entry.parent().and_then(Path::parent) {
         cmd.current_dir(work_dir);
     }
-    cmd.env("OMNIBOX_HOST", DEFAULT_LOOPBACK_HOST)
-        .env("OMNIBOX_PORT", spec.port.to_string())
-        .env("OMNIBOX_ACCESS_TOKEN", &spec.access_token)
-        .env("OMNIBOX_DATA_DIR", &spec.data_dir)
+    cmd.env("GPTBOX_HOST", DEFAULT_LOOPBACK_HOST)
+        .env("GPTBOX_PORT", spec.port.to_string())
+        .env("GPTBOX_ACCESS_TOKEN", &spec.access_token)
+        .env("GPTBOX_DATA_DIR", &spec.data_dir)
         // Background refreshes are gated by `manual: false` in policy.ts; manual user refreshes may request Keychain once.
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::inherit());
     #[cfg(test)]
-    cmd.env("OMNIBOX_BYPASS_ONLY", "1");
+    cmd.env("GPTBOX_BYPASS_ONLY", "1");
     let mut child = cmd.spawn().map_err(|err| {
         user_error(
             "本地服务未能启动，请重新打开 GPTBox 后再试",
@@ -634,8 +635,8 @@ fn node_probe_arguments(entry: &Path) -> Vec<&'static str> {
 }
 
 fn node_binary_candidates(resource_dir: Option<&Path>) -> Vec<PathBuf> {
-    let explicit = env::var_os("OMNIBOX_NODE_BIN")
-        .or_else(|| env::var_os("OMNIBOX_NODE_BINARY"))
+    let explicit = crate::system::app_var_os("NODE_BIN")
+        .or_else(|| crate::system::app_var_os("NODE_BINARY"))
         .map(PathBuf::from);
     node_binary_candidates_for(
         resource_dir,
@@ -756,10 +757,10 @@ fn resolve_node_binary(app: Option<&AppHandle>, entry: &Path) -> Result<PathBuf,
     ))
 }
 
-/// 定位 `@omnibox/core` 守护入口（兼容 Monorepo 开发态与 Tauri 打包资源目录）
+/// 定位 `@gptbox/core` 守护入口（兼容 Monorepo 开发态与 Tauri 打包资源目录）
 fn resolve_core_sidecar_entry(app: Option<&AppHandle>) -> Option<PathBuf> {
     #[cfg(debug_assertions)]
-    if let Ok(explicit) = env::var("OMNIBOX_CORE_ENTRY") {
+    if let Ok(explicit) = crate::system::app_var("CORE_ENTRY") {
         let p = PathBuf::from(explicit);
         if p.is_file() {
             return Some(p);
@@ -796,7 +797,7 @@ fn resolve_core_sidecar_entry(app: Option<&AppHandle>) -> Option<PathBuf> {
     // 2. 打包运行态资源目录
     if let Some(handle) = app {
         if let Ok(res_dir) = handle.path().resource_dir() {
-            let bundled = res_dir.join("sidecar").join("omnibox-core.mjs");
+            let bundled = res_dir.join("sidecar").join("gptbox-core.mjs");
             if bundled.is_file() {
                 return Some(bundled);
             }
@@ -830,7 +831,7 @@ mod tests {
 
     #[test]
     fn bundled_javascript_does_not_require_type_stripping() {
-        assert!(!node_probe_arguments(Path::new("omnibox-core.mjs"))
+        assert!(!node_probe_arguments(Path::new("gptbox-core.mjs"))
             .contains(&"--experimental-strip-types"));
         assert!(!node_probe_arguments(Path::new("main.js")).contains(&"--experimental-strip-types"));
         assert!(node_probe_arguments(Path::new("main.ts")).contains(&"--experimental-strip-types"));
@@ -868,7 +869,7 @@ mod tests {
     #[test]
     fn version_managers_try_newest_semantic_version_first() {
         let root =
-            std::env::temp_dir().join(format!("omnibox-node-versions-{}", std::process::id()));
+            std::env::temp_dir().join(format!("gptbox-node-versions-{}", std::process::id()));
         std::fs::create_dir(&root).unwrap();
         struct Scratch(PathBuf);
         impl Drop for Scratch {
@@ -970,7 +971,7 @@ mod tests {
         let path = std::env::temp_dir()
             .canonicalize()
             .unwrap()
-            .join(format!("omnibox-native-test-{}", std::process::id()));
+            .join(format!("gptbox-native-test-{}", std::process::id()));
         let mut builder = std::fs::DirBuilder::new();
         #[cfg(unix)]
         {
@@ -1038,7 +1039,7 @@ mod tests {
         stream
             .set_read_timeout(Some(Duration::from_secs(5)))
             .unwrap();
-        write!(stream, "GET /api/v1/state HTTP/1.1\r\nHost: {address}\r\nX-OmniBox-Access: {token}\r\nConnection: close\r\n\r\n").unwrap();
+        write!(stream, "GET /api/v1/state HTTP/1.1\r\nHost: {address}\r\nX-GPTBox-Access: {token}\r\nConnection: close\r\n\r\n").unwrap();
         let mut response = String::new();
         stream.read_to_string(&mut response).unwrap();
         assert!(response.starts_with("HTTP/1.1 200"));
@@ -1065,7 +1066,7 @@ mod tests {
         SidecarInner {
             port: 0,
             access_token: "ab".repeat(32),
-            data_dir: PathBuf::from("/tmp/omnibox-heal"),
+            data_dir: PathBuf::from("/tmp/gptbox-heal"),
             child: None,
             entry_script: None,
             node_binary: None,

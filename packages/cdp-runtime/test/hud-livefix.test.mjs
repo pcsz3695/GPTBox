@@ -12,9 +12,9 @@ function boot(markup, { host, selectors, url, before }) {
   const dom = new JSDOM(markup, { url, runScripts: 'outside-only', pretendToBeVisual: true });
   const w = dom.window;
   before?.(w);
-  w.__OMNIBOX_HUD_BOOT__ = { host, selectors };
+  w.__GPTBOX_HUD_BOOT__ = { host, selectors };
   w.eval(source);
-  return { w, api: w.__OMNIBOX_HUD_V1__, close() { w.__OMNIBOX_HUD_V1__?.dispose(); w.close(); } };
+  return { w, api: w.__GPTBOX_HUD_V1__, close() { w.__GPTBOX_HUD_V1__?.dispose(); w.close(); } };
 }
 
 const rect = (left, top, width, height) => ({ x: left, y: top, left, top, width, height, right: left + width, bottom: top + height, toJSON() {} });
@@ -48,8 +48,8 @@ it('mounts ChatGPT.app HUD as a sibling below an overflow-hidden composer form',
     const form = w.document.querySelector('form');
     assert.equal(inst.root.previousElementSibling, form);
     assert.equal(inst.root.parentElement, w.document.querySelector('main'));
-    assert.equal(form.querySelector('[data-omnibox-hud]'), null);
-    assert.equal(w.document.querySelector('textarea [data-omnibox-hud], textarea + [data-omnibox-hud]'), null);
+    assert.equal(form.querySelector('[data-gptbox-hud]'), null);
+    assert.equal(w.document.querySelector('textarea [data-gptbox-hud], textarea + [data-gptbox-hud]'), null);
     assert.equal(capsules(inst).length, 3);
     assert.ok(capsules(inst).every(el => !el.classList.contains('is-skeleton')));
     assert.equal(inst.shadow.querySelector('.hud-turn-text').textContent, '新对话');
@@ -69,7 +69,7 @@ it('does not mount on an unmarked generic form textarea', () => {
   try {
     const { w, api } = live;
     assert.equal(api.instances.size, 0);
-    assert.equal(w.document.querySelector('[data-omnibox-hud]'), null);
+    assert.equal(w.document.querySelector('[data-gptbox-hud]'), null);
   } finally { live.close(); }
 });
 
@@ -87,8 +87,8 @@ it('keeps Canvas and settings forms out of the Codex HUD', () => {
     assert.equal(api.instances.size, 1);
     const inst = [...api.instances.values()][0];
     assert.equal(inst.root.previousElementSibling, w.document.querySelector('form[data-composer-input]'));
-    assert.equal(w.document.querySelector('[data-testid="canvas"] [data-omnibox-hud]'), null);
-    assert.equal(w.document.querySelector('[data-testid="settings"] [data-omnibox-hud]'), null);
+    assert.equal(w.document.querySelector('[data-testid="canvas"] [data-gptbox-hud]'), null);
+    assert.equal(w.document.querySelector('[data-testid="settings"] [data-gptbox-hud]'), null);
   } finally { live.close(); }
 });
 
@@ -123,8 +123,8 @@ it('mounts Cursor HUD beside monaco and ignores monaco and terminal internals', 
     assert.equal(api.instances.size, 1);
     const inst = [...api.instances.values()][0];
     assert.equal(inst.root.previousElementSibling, w.document.querySelector('.glass-composer'));
-    assert.equal(w.document.querySelector('.monaco-editor [data-omnibox-hud]'), null);
-    assert.equal(w.document.querySelector('.xterm [data-omnibox-hud]'), null);
+    assert.equal(w.document.querySelector('.monaco-editor [data-gptbox-hud]'), null);
+    assert.equal(w.document.querySelector('.xterm [data-gptbox-hud]'), null);
   } finally { live.close(); }
 });
 
@@ -139,7 +139,7 @@ it('uses the outermost composer-bar rather than the inner full-input-box', () =>
     const { w, api } = live;
     const inst = [...api.instances.values()][0];
     assert.equal(inst.root.previousElementSibling, w.document.querySelector('.composer-bar'));
-    assert.equal(w.document.querySelector('.full-input-box [data-omnibox-hud]'), null);
+    assert.equal(w.document.querySelector('.full-input-box [data-gptbox-hud]'), null);
   } finally { live.close(); }
 });
 
@@ -188,7 +188,7 @@ it('mounts exactly one ChatGPT.app HUD on the visible composer and skips hidden 
     assert.deepEqual(Array.from(api.probe.findComposers(), el => el.id), ['live']);
     assert.equal(api.instances.size, 1);
     const inst = [...api.instances.values()][0];
-    assert.equal(w.document.querySelector('.tab-a [data-omnibox-hud], .tab-b [data-omnibox-hud]'), null);
+    assert.equal(w.document.querySelector('.tab-a [data-gptbox-hud], .tab-b [data-gptbox-hud]'), null);
     assert.equal(api.probe.composerSurface(w.document.querySelector('#live')).className, 'ComposerLayoutFooter-_8IVRO');
     // Climbs out of display:contents and both overflow:auto input frames, but
     // never past the tall conversation scroller that also holds the thread.
@@ -209,7 +209,7 @@ it('mounts below the composer footer when the layout wrappers nest the other way
     assert.equal(api.instances.size, 1);
     const inst = [...api.instances.values()][0];
     assert.equal(inst.root.previousElementSibling, w.document.querySelector('.ComposerLayoutFooter-_8IVRO'));
-    assert.equal(w.document.querySelector('.Frame-HWLnAH [data-omnibox-hud], .contents [data-omnibox-hud]'), null);
+    assert.equal(w.document.querySelector('.Frame-HWLnAH [data-gptbox-hud], .contents [data-gptbox-hud]'), null);
     assert.deepEqual(clippingAncestors(w, inst.root).map(el => el.className), ['thread-scroller']);
   } finally { live.close(); }
 });
@@ -428,7 +428,7 @@ it('remounts the ChatGPT.app HUD when the visible composer tab changes', async (
     assert.equal(api.instances.size, 1);
     const next = [...api.instances.values()][0];
     assert.equal(next.root.previousElementSibling.className, 'ComposerLayoutFooter-AAA');
-    assert.equal(w.document.querySelector('.tab-b [data-omnibox-hud]'), null);
+    assert.equal(w.document.querySelector('.tab-b [data-gptbox-hud]'), null);
     next.root.remove();
     api.healthCheck();
     assert.equal(next.root.isConnected, true);

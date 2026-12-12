@@ -6,7 +6,7 @@ use std::fs::{self, OpenOptions};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
-/// 宿主枚举（兼容 @omnibox/shared 的 HostId 反序列化，GPTBox 仅启用 Codex/ChatGPT 单宿主）
+/// 宿主枚举（兼容 @gptbox/shared 的 HostId 反序列化，GPTBox 仅启用 Codex/ChatGPT 单宿主）
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum HostKind {
     #[serde(rename = "codex")]
@@ -270,16 +270,16 @@ pub fn compute_native_home_hash(path: &Path) -> String {
     hex::encode(hasher.finalize())
 }
 
-/// 获取并初始化 GPTBox 自有私有数据目录（继续读取 dev.omnibox.desktop 保证历史账本零丢失，严格 0700 权限、防符号链接）
-pub fn ensure_omnibox_private_data_dir() -> Result<PathBuf, String> {
-    let base = if let Ok(override_dir) = env::var("OMNIBOX_DATA_DIR") {
+/// 获取并初始化 GPTBox 自有私有数据目录（保留原账本位置、0700 权限和符号链接检查）
+pub fn ensure_gptbox_private_data_dir() -> Result<PathBuf, String> {
+    let base = if let Ok(override_dir) = crate::system::app_var("DATA_DIR") {
         if !override_dir.trim().is_empty() {
             PathBuf::from(override_dir)
         } else {
-            default_omnibox_data_dir()?
+            default_gptbox_data_dir()?
         }
     } else {
-        default_omnibox_data_dir()?
+        default_gptbox_data_dir()?
     };
 
     if base
@@ -359,7 +359,7 @@ pub fn ensure_omnibox_private_data_dir() -> Result<PathBuf, String> {
     Ok(base)
 }
 
-fn default_omnibox_data_dir() -> Result<PathBuf, String> {
+fn default_gptbox_data_dir() -> Result<PathBuf, String> {
     let home = user_home_dir().ok_or_else(|| {
         "找不到当前账户的个人文件夹，请使用自己的系统账户重新打开 GPTBox".to_string()
     })?;
@@ -416,7 +416,7 @@ pub fn atomic_write_private_file(target: &Path, content: &[u8]) -> Result<(), St
         target
             .file_name()
             .and_then(|n| n.to_str())
-            .unwrap_or("omnibox"),
+            .unwrap_or("gptbox"),
         hex::encode(nonce)
     );
     let tmp_path = parent.join(tmp_name);
@@ -481,7 +481,7 @@ mod tests {
     fn owned_directory_permissions_are_healed_but_symlinks_are_rejected() {
         use std::os::unix::fs::{symlink, PermissionsExt};
         let dir = env::temp_dir().join(format!(
-            "omnibox-private-{}-{}",
+            "gptbox-private-{}-{}",
             std::process::id(),
             std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
@@ -508,7 +508,7 @@ mod tests {
         let root = env::temp_dir()
             .canonicalize()
             .unwrap()
-            .join(format!("omnibox-case-{}", std::process::id()));
+            .join(format!("gptbox-case-{}", std::process::id()));
         let path = root.join("中文").join("12345");
         fs::create_dir_all(&path).unwrap();
         assert_eq!(
@@ -553,10 +553,10 @@ mod tests {
         assert_eq!(paths[0].host, HostKind::Codex);
         #[cfg(target_os = "macos")]
         {
-            let data = default_omnibox_data_dir().unwrap();
+            let data = default_gptbox_data_dir().unwrap();
             assert!(
                 data.ends_with("Library/Application Support/dev.omnibox.desktop"),
-                "must preserve dev.omnibox.desktop ledger dir: {}",
+                "must preserve the ledger directory: {}",
                 data.display()
             );
             assert!(paths[0]

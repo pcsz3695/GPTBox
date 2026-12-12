@@ -14,7 +14,7 @@ test('date/provider/known aliases resolve but unknown model families stay unpric
 });
 
 test('nonstring native model metadata stays unpriced and does not interrupt later sessions', async t => {
-  const root = await mkdtemp(join(tmpdir(), 'omnibox-malformed-model-')); t.after(() => rm(root, { recursive: true, force: true }));
+  const root = await mkdtemp(join(tmpdir(), 'gptbox-malformed-model-')); t.after(() => rm(root, { recursive: true, force: true }));
   await mkdir(join(root, 'sessions'));
   for (const [id, model] of [['a', 42], ['b', 'gpt-5']]) {
     const line = (type, payload) => JSON.stringify({ timestamp: '2026-12-06T00:00:00Z', type, payload });
@@ -28,7 +28,7 @@ test('nonstring native model metadata stays unpriced and does not interrupt late
 });
 
 test('Codex dated models price and parser replay updates old prices without duplicating rows', async t => {
-  const root = await mkdtemp(join(tmpdir(), 'omnibox-billing-')); t.after(() => rm(root, { recursive: true, force: true }));
+  const root = await mkdtemp(join(tmpdir(), 'gptbox-billing-')); t.after(() => rm(root, { recursive: true, force: true }));
   await mkdir(join(root, 'sessions'));
   const db = new StorageEngine(':memory:'); t.after(() => db.close());
   const line = (type, payload) => JSON.stringify({ timestamp: '2026-12-06T00:00:00Z', type, payload });

@@ -2,10 +2,10 @@ import type {
   HostCapability,
   HostConnectionState,
   HostId,
-  OmniBoxStateSnapshot,
+  GPTBoxStateSnapshot,
   QuotaSnapshot,
   QuotaWindow,
-} from '@omnibox/shared';
+} from '@gptbox/shared';
 
 const ANSI_ESCAPE_REGEX =
   // eslint-disable-next-line no-control-regex
@@ -41,10 +41,10 @@ export function redactSensitiveText(input: string, options: { redactSecrets?: bo
   };
 
   if (redactSecrets) {
-    // 1. X-OmniBox-Access 本地一次性控制面口令
+    // 1. 本地服务的一次性口令
     applyRule(
-      /(X-OmniBox-Access\s*[:=]\s*)([^\s"',;]+)/gi,
-      (_m, prefix) => `${prefix}[REDACTED_OMNIBOX_TOKEN]`,
+      /X-(?:GPTBox|OmniBox)-Access\s*[:=]\s*([^\s"',;]+)/gi,
+      '[REDACTED_LOCAL_TOKEN]',
     );
 
     applyRule(
@@ -202,7 +202,7 @@ export const HOST_META_MAP: Record<HostId, HostStaticMeta> = {
   },
 };
 
-export { maskAccountLabel } from '@omnibox/shared';
+export { maskAccountLabel } from '@gptbox/shared';
 
 export function remainingPercent(fraction: number | null): number | null {
   return fraction === null || !Number.isFinite(fraction)
@@ -294,7 +294,7 @@ export function formatServiceDisconnectReason(
     : '本地服务暂未就绪，请点击重新连接。';
 }
 
-export function quotaForHost(snapshot: OmniBoxStateSnapshot, host: HostId): QuotaSnapshot | undefined {
+export function quotaForHost(snapshot: GPTBoxStateSnapshot, host: HostId): QuotaSnapshot | undefined {
   return snapshot.quotas.find((item) => item.host === host);
 }
 

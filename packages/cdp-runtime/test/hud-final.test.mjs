@@ -10,9 +10,9 @@ function fixture(host = 'codex') {
     url: 'https://chatgpt.com/c/thread-1', runScripts: 'outside-only', pretendToBeVisual: true,
   });
   const w = dom.window;
-  w.__OMNIBOX_HUD_BOOT__ = { host, selectors: { composer: { inputBox: '[data-composer-input]', surface: '.composer' }, pane: { main: 'main', slotAttr: host === 'codex' ? 'data-thread-id' : 'data-cascade-id' }, exclude: [] } };
+  w.__GPTBOX_HUD_BOOT__ = { host, selectors: { composer: { inputBox: '[data-composer-input]', surface: '.composer' }, pane: { main: 'main', slotAttr: host === 'codex' ? 'data-thread-id' : 'data-cascade-id' }, exclude: [] } };
   w.eval(source);
-  const api = w.__OMNIBOX_HUD_V1__, instance = [...api.instances.values()][0];
+  const api = w.__GPTBOX_HUD_V1__, instance = [...api.instances.values()][0];
   return { dom, w, api, instance, cleanup() { api.dispose(); w.close(); } };
 }
 const metrics = { host: 'codex', paneSlotId: 'pane', conversationId: 'thread-1', sessionRevision: 1, metricsSequence: 1,
@@ -236,16 +236,16 @@ it('mounts an explicitly marked Work editor inside main and excludes Canvas usin
     url: 'https://chatgpt.com/c/thread-1', runScripts: 'outside-only', pretendToBeVisual: true,
   });
   const w = dom.window;
-  w.__OMNIBOX_HUD_BOOT__ = { host: 'codex', selectors: JSON.parse(readFileSync(new URL('../selectors/codex.json', import.meta.url), 'utf8')) };
+  w.__GPTBOX_HUD_BOOT__ = { host: 'codex', selectors: JSON.parse(readFileSync(new URL('../selectors/codex.json', import.meta.url), 'utf8')) };
   try {
     w.eval(source);
-    const api = w.__OMNIBOX_HUD_V1__;
+    const api = w.__GPTBOX_HUD_V1__;
     assert.equal(api.instances.size, 1);
     const inst = [...api.instances.values()][0];
     assert.equal(inst.root.parentElement, w.document.querySelector('main'));
     assert.equal(inst.root.previousElementSibling.className, 'wrapper');
-    assert.equal(w.document.querySelector('[data-testid="canvas"] [data-omnibox-hud]'), null);
-  } finally { w.__OMNIBOX_HUD_V1__?.dispose(); w.close(); }
+    assert.equal(w.document.querySelector('[data-testid="canvas"] [data-gptbox-hud]'), null);
+  } finally { w.__GPTBOX_HUD_V1__?.dispose(); w.close(); }
 });
 
 it('coalesces passive scroll geometry work into one animation frame', () => {
@@ -393,10 +393,10 @@ it('keeps exact accessible summaries while rendering compact values and switchin
     assert.equal(i.shadow.querySelector('#val-reasoning-tok').textContent, '800 / 7.51K tok');
     assert.match(i.popovers.tokens.getAttribute('data-exact-summary'), /total=8312/);
     assert.match(i.popovers.context.getAttribute('data-exact-summary'), /used=8321; capacity=200000/);
-    assert.match(i.shadow.querySelector('#val-tps').getAttribute('aria-description'), /首字/);
+    assert.match(i.shadow.querySelector('#val-tps').getAttribute('aria-description'), /不含工具等待/);
     f.api.setLanguage('en-US');
     assert.equal(i.shadow.querySelector('.hud-turn-text').textContent, 'Turn 12s');
-    assert.match(i.shadow.querySelector('#val-tps').getAttribute('aria-description'), /first-token/);
+    assert.match(i.shadow.querySelector('#val-tps').getAttribute('aria-description'), /excludes tool wait/i);
     assert.equal(i.popovers.context.getAttribute('aria-label'), 'Context');
     f.api.applyMetrics({ ...metrics, metricsSequence: 2, availability: 'loading' });
     assert.equal(i.shadow.querySelector('.hud-turn-text').textContent, 'Loading…');

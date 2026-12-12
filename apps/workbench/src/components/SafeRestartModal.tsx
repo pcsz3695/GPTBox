@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import type { HostId } from '@omnibox/shared';
+import type { HostId } from '@gptbox/shared';
 import { HOST_META_MAP } from '../lib/privacyMask';
 
 export interface SafeRestartModalProps {

@@ -5,7 +5,7 @@ import './styles/workbench.css';
 
 const container = document.getElementById('root');
 if (!container) {
-  throw new Error('OmniBox Workbench root container (#root) not found');
+  throw new Error('GPTBox Workbench root container (#root) not found');
 }
 
 createRoot(container).render(

@@ -52,7 +52,8 @@ export function probeNode(binary, { platform = process.platform, arch = process.
 export async function runtimeCandidates({ env = process.env, platform = process.platform, executable = process.execPath } = {}) {
   const name = platform === 'win32' ? 'node.exe' : 'node';
   const paths = [];
-  if (env.OMNIBOX_NODE_BIN) paths.push(resolve(env.OMNIBOX_NODE_BIN));
+  const preferred = env.GPTBOX_NODE_BIN || env.OMNIBOX_NODE_BIN;
+  if (preferred) paths.push(resolve(preferred));
   if (platform === 'darwin') paths.push('/Applications/GravityBox.app/Contents/Resources/runtime/node');
   const separator = platform === 'win32' ? ';' : delimiter;
   for (const directory of (env.PATH ?? '').split(separator).filter(Boolean)) paths.push(resolve(directory, name));
@@ -110,7 +111,7 @@ export async function prepareNodeRuntime({
     }
     return { ...info, source, target };
   }
-  throw new Error(`无法打包 Node 22.15+ 的 22.x 运行时。请设置 OMNIBOX_NODE_BIN 指向兼容的 Node 可执行文件。\n${attempted.join('\n')}`);
+  throw new Error(`无法打包 Node 22.15+ 的 22.x 运行时。请设置 GPTBOX_NODE_BIN 指向兼容的 Node 可执行文件。\n${attempted.join('\n')}`);
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

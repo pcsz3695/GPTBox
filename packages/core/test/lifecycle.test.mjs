@@ -17,7 +17,7 @@ async function deadline(promise, ms = 2500) {
 }
 
 async function scratch(t) {
-  const dir = await realpath(await mkdtemp(join(tmpdir(), 'omnibox-lifecycle-')));
+  const dir = await realpath(await mkdtemp(join(tmpdir(), 'gptbox-lifecycle-')));
   t.after(() => rm(dir, { recursive: true, force: true }));
   return dir;
 }
@@ -26,7 +26,7 @@ async function bundle(dir) {
   const root = new URL('../../../', import.meta.url);
   await build({
     entryPoints: {
-      'omnibox-core': fileURLToPath(new URL('packages/core/src/main.ts', root)),
+      'gptbox-core': fileURLToPath(new URL('packages/core/src/main.ts', root)),
     },
     outdir: dir, outExtension: { '.js': '.mjs' }, bundle: true, format: 'esm', platform: 'node', target: 'node22.15',
     plugins: [{ name: 'embed-test-runtime', setup(builder) {
@@ -36,7 +36,7 @@ async function bundle(dir) {
       });
     } }],
   });
-  return join(dir, 'omnibox-core.mjs');
+  return join(dir, 'gptbox-core.mjs');
 }
 
 test('source and packaged bootstrap release HTTP, stdin and SQLite before the shutdown deadline', async t => {
@@ -55,7 +55,7 @@ test('source and packaged bootstrap release HTTP, stdin and SQLite before the sh
       const token = 'cd'.repeat(32);
       const child = spawn(process.execPath, ['--experimental-strip-types', entry, '--bootstrap-stdio'], {
         cwd: data, stdio: ['pipe', 'pipe', 'pipe'],
-        env: { ...process.env, OMNIBOX_DATA_DIR: data, OMNIBOX_ACCESS_TOKEN: token, OMNIBOX_BYPASS_ONLY: '1', OMNIBOX_PORT: String(occupied.address().port) },
+        env: { ...process.env, GPTBOX_DATA_DIR: data, GPTBOX_ACCESS_TOKEN: token, GPTBOX_BYPASS_ONLY: '1', GPTBOX_PORT: String(occupied.address().port) },
       });
       const exited = once(child, 'exit');
       let out = '', err = '';
@@ -71,7 +71,7 @@ test('source and packaged bootstrap release HTTP, stdin and SQLite before the sh
       assert.equal(ready.ready, true);
       assert.notEqual(ready.port, occupied.address().port);
       const base = 'http://127.0.0.1:' + ready.port;
-      const headers = { 'X-OmniBox-Access': token };
+      const headers = { 'X-GPTBox-Access': token };
       assert.equal((await (await fetch(base + '/api/v1/state', { headers })).json()).hosts.length, 1);
       const events = await fetch(base + '/api/v1/events', { headers });
       const reader = events.body.getReader();
@@ -82,7 +82,7 @@ test('source and packaged bootstrap release HTTP, stdin and SQLite before the sh
       t.after(() => partial.destroy());
       await once(partial, 'connect');
       const continued = once(partial, 'data');
-      partial.write('POST /api/v1/settings HTTP/1.1\r\nHost: 127.0.0.1:' + ready.port + '\r\nX-OmniBox-Access: ' + token + '\r\nExpect: 100-continue\r\nContent-Length: 99\r\n\r\n{');
+      partial.write('POST /api/v1/settings HTTP/1.1\r\nHost: 127.0.0.1:' + ready.port + '\r\nX-GPTBox-Access: ' + token + '\r\nExpect: 100-continue\r\nContent-Length: 99\r\n\r\n{');
       assert.match(String((await deadline(continued))[0]), /100 Continue/);
       if (trigger === 'EOF') child.stdin.end(); else child.kill(trigger);
       assert.deepEqual(await deadline(exited), [0, null], err);

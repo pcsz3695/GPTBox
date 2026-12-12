@@ -42,7 +42,7 @@ GPTBox is an independent macOS companion for ChatGPT and Codex. It provides an i
 
 ## 数据与连接
 
-- GPTBox 从本机 Codex 的会话记录读取用量。默认数据目录为 `~/Library/Application Support/dev.omnibox.desktop/`，其中的 SQLite 账本和备份可能包含敏感信息。
+- GPTBox 从本机 Codex 会话记录中读取用量。打开工作台的「关于」，点击「在访达中显示」即可查看数据目录。目录中的 SQLite 账本和备份可能包含敏感信息。
 - 状态栏需要通过本机调试连接访问 ChatGPT 窗口。界面结构或宿主版本变化可能影响显示。请勿将调试端口暴露到外网。
 - 配额查询使用本机登录状态访问服务商接口。版本检查访问 GitHub，手动同步费率会访问外部价格源。配额刷新可以设为「仅手动」。
 - 提交问题时请提供系统版本、GPTBox 版本和复现步骤。不要上传登录文件、会话日志、完整账本或未遮挡的账号截图。
@@ -54,7 +54,7 @@ GPTBox is an independent macOS companion for ChatGPT and Codex. It provides an i
 ```sh
 npm ci
 npm run integrate
-OMNIBOX_NODE_BIN="$(command -v node)" npm --workspace @omnibox/desktop run build -- --bundles app
+GPTBOX_NODE_BIN="$(command -v node)" npm --workspace @gptbox/desktop run build -- --bundles app
 ```
 
 打包需要与目标架构一致、仅依赖系统动态库的 Node.js。默认产物位于 `apps/desktop/src-tauri/target/release/bundle/macos/GPTBox.app`。如已设置 `CARGO_TARGET_DIR`，产物位于该目录下的 `release/bundle/macos/`。
@@ -66,8 +66,6 @@ OMNIBOX_NODE_BIN="$(command -v node)" npm --workspace @omnibox/desktop run build
 | `packages/core` | 本机服务、SQLite 账本和计价逻辑 |
 | `packages/cdp-runtime` | 桌面连接和对话状态栏 |
 | `packages/shared` | 公共类型和接口约定 |
-
-代码中的 `OmniBox` 仍用于内部包名、配置和数据目录，以保持历史兼容。
 
 ## 致谢
 

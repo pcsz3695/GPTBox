@@ -58,7 +58,7 @@ function pageFixture(url, markup) {
     close() { this.emit('disconnected'); }
   }
   page.options = {
-    appPath, profileDir: '/nonexistent-omnibox-fixture-profile', createClient: () => new Socket(),
+    appPath, profileDir: '/nonexistent-gptbox-fixture-profile', createClient: () => new Socket(),
     io: {
       platform: 'darwin', readFile: async () => '9222\n/devtools/browser/test\n',
       inspectBundle: async () => ({ version: 'fixture', legacyPatch: false }),
@@ -68,7 +68,7 @@ function pageFixture(url, markup) {
         : [{ id: 'same-target-id', type: 'page', url: dom.window.location.href, webSocketDebuggerUrl: 'ws://127.0.0.1:9222/devtools/page/test' }]),
     },
   };
-  page.pushes = () => page.evaluations.filter(script => script.startsWith('globalThis.__OMNIBOX_HUD_V1__?.applyMetrics'));
+  page.pushes = () => page.evaluations.filter(script => script.startsWith('globalThis.__GPTBOX_HUD_V1__?.applyMetrics'));
   return page;
 }
 
@@ -164,7 +164,45 @@ test('an explicit missing thread receives unavailable instead of an endless load
   t.after(async () => { await runtime.close(); page.dom.window.close(); });
   await runtime.managers.get('codex').tryConnect(); await runtime.sample();
   assert.equal(runtime.status().hudMetrics[0].availability, 'unavailable');
-  const i = [...page.dom.window.__OMNIBOX_HUD_V1__.instances.values()][0];
+  const i = [...page.dom.window.__GPTBOX_HUD_V1__.instances.values()][0];
   assert.equal(i.shadow.querySelector('.is-skeleton'), null);
   assert.equal(i.shadow.querySelector('.hud-tok-total').textContent, '—');
+});
+
+test('a stale DOM spinner cannot resurrect a finished child or override the Codex census', async t => {
+  const page = pageFixture('app://-/thread/thread-1', '<main data-codex-composer><div data-composer-input contenteditable="true"></div>' +
+    '<section data-testid="subagent-card" data-thread-id="child"><span data-testid="agent-loading"></span></section></main>');
+  let result = metric({ activity: 'idle', activeSubagents: 0, subagentCount: 2 });
+  const runtime = new CdpOrchestrator({ codex: async () => result }, { codex: page.options });
+  t.after(async () => { await runtime.close(); page.dom.window.close(); });
+  await runtime.managers.get('codex').tryConnect();
+  const read = async () => { await runtime.sample(); const m = runtime.status().hudMetrics[0];
+    return [m.conversationId, m.activity, m.activeSubagents, m.runningSubagentCount, m.isSubagentRunning]; };
+  assert.deepEqual(await read(), ['thread-1', 'idle', 0, 0, false]);
+  result = metric({ activity: 'idle', activeSubagents: 2, subagentCount: 2 });
+  assert.deepEqual(await read(), ['thread-1', 'idle', 2, 2, true]);
+  result = metric({ activity: 'idle' });
+  assert.deepEqual(await read(), ['thread-1', 'running', 1, 1, true]);
+});
+
+test('a missed binding can re-report and a first read failure recovers with a normalized UUID', async t => {
+  const uuid = '01a24a1f-765b-7962-bcd6-edfd6ae8da9f';
+  const compact = uuid.toUpperCase().replaceAll('-', '');
+  const page = pageFixture('app://-/thread/' + compact, '<main data-codex-composer><div data-composer-input contenteditable="true"></div></main>');
+  let fail = true;
+  const runtime = new CdpOrchestrator({ codex: async () => {
+    if (fail) throw new Error('temporary failure');
+    return metric({ conversationId: uuid });
+  } }, { codex: page.options });
+  t.after(async () => { await runtime.close(); page.dom.window.close(); });
+  await runtime.managers.get('codex').tryConnect();
+  runtime.slots.clear();
+  page.dom.window.__GPTBOX_HUD_V1__.reportBindings();
+  await runtime.sample();
+  assert.equal(runtime.status().hudMetrics[0].availability, 'unavailable');
+  fail = false;
+  await runtime.sample();
+  const latest = runtime.status().hudMetrics[0];
+  assert.equal(latest.conversationId, compact);
+  assert.equal(latest.contextFillRatio, .1);
 });

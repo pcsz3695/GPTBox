@@ -1,12 +1,12 @@
 /**
- * OmniBox three-capsule Open Shadow DOM HUD.
+ * GPTBox three-capsule Open Shadow DOM HUD.
  * Injected into an Isolated World for Cursor, Antigravity and ChatGPT.app / com.openai.codex.
  * Packet order: drop if sessionRevision is older, or same revision with metricsSequence <= last.
  */
-(function omniboxHudWidget(global) {
+(function gptboxHudWidget(global) {
   'use strict';
-  const KEY = '__OMNIBOX_HUD_V1__';
-  const boot = global.__OMNIBOX_HUD_BOOT__ || {};
+  const KEY = '__GPTBOX_HUD_V1__';
+  const boot = global.__GPTBOX_HUD_BOOT__ || {};
   const selectors = boot.selectors || {};
   if (!['antigravity', 'codex', 'cursor-grok'].includes(boot.host)) return;
   const host = boot.host;
@@ -1563,7 +1563,7 @@ function compactUsd(usd) {
       peak: 'Peak context', stepCache: 'Step cache hit', segSys: 'Cached context', segTool: 'New input', segMsg: 'Step output',
       roleMain: 'Main', roleSub: 'Subagent', rolePlan: 'Plan', roleExec: 'Exec', stages: 'Model stages', capacity: 'Used / limit', pending: 'Pending', active: 'Active',
       note: 'Cost is an estimate at public rates, not an account charge.', recent: 'Showing the most recently active local session.',
-      newChat: 'New chat', measuring: 'Measuring…', cachePrefix: 'Cache', cacheLabel: ' hit',
+      newChat: 'New chat', cachePrefix: 'Cache', cacheLabel: ' hit',
       subRunning: ' running', subScheduled: 'Scheduled ', subScheduledTail: '', subSteps: ' steps',
       remoteUnbridged: 'Remote SSH conversation (telemetry unavailable); showing live page state and local timer',
       remoteStale: 'Remote connection interrupted; showing last snapshot',
@@ -1580,7 +1580,7 @@ function compactUsd(usd) {
       peak: '峰值上下文', stepCache: '本步缓存命中', segSys: '缓存复用上下文', segTool: '本步新增输入', segMsg: '本步生成输出',
       roleMain: '主会话', roleSub: '子智能体', rolePlan: '规划', roleExec: '执行', stages: '模型阶段', capacity: '已用 / 上限', pending: '待介入', active: '当前',
       note: '费用按公开单价估算，不代表账户实际扣费。', recent: '显示最近活跃的本地会话。',
-      newChat: '新对话', measuring: '计算中…', cachePrefix: '缓存', cacheLabel: '命中',
+      newChat: '新对话', cachePrefix: '缓存', cacheLabel: '命中',
       subRunning: ' 个运行中', subScheduled: '已调度 ', subScheduledTail: ' 个', subSteps: ' 步',
       remoteUnbridged: '远程 SSH 对话（暂未获取远端遥测），展示页面实时状态与本地计时',
       remoteStale: '远程数据连接中断，沿用最近快照',
@@ -1623,10 +1623,9 @@ function compactUsd(usd) {
   }
 
   function sessionText(m) {
-    const tps = compactNumber(m.tokensPerSecond);
+    const tps = formatSpeed(turnSpeed(m), en() ? '/s' : '/秒');
     const sub = Number.isFinite(m.activeSubagents) && m.activeSubagents > 0 ? ' · ' + compactNumber(m.activeSubagents) + (en() ? ' agents' : ' 助手') : '';
-    if (!isApprovalWait(m) && m.tokensPerSecond == null && isTurnLive(m)) return compactNumber(m.turnCount) + (en() ? ' turns · ' : ' 轮 · ') + formatDuration(m.currentTurnDurationSec) + ' · ' + copy.measuring + sub;
-    return compactNumber(m.turnCount) + (en() ? ' turns' : ' 轮') + ' · ' + formatDuration(m.currentTurnDurationSec) + ' · ' + tps + (tps === '—' ? '' : (en() ? '/s' : '/秒')) + sub;
+    return compactNumber(m.turnCount) + (en() ? ' turns' : ' 轮') + ' · ' + formatDuration(m.currentTurnDurationSec) + ' · ' + tps + sub;
   }
 
   function tokenText(m) {
@@ -1668,9 +1667,35 @@ function compactUsd(usd) {
     return text === '—' ? '—' : text + ' tok';
   }
 
-  function formatSpeed(n) {
-    if (n == null || !Number.isFinite(Number(n)) || Number(n) < 0) return '—';
-    return compactRate(Number(n)) + ' tok/s';
+  function speedSample(metrics, key) {
+    const n = finite(readField(metrics, key));
+    return n > 0 ? n : null;
+  }
+
+  function turnSpeed(metrics) {
+    return speedSample(metrics, 'tokensPerSecond') ?? speedSample(metrics, 'averageTps');
+  }
+
+  function formatSpeed(n, unit = ' tok/s') {
+    if (n == null) return '—';
+    const rate = n < 0.01 ? '<0.01' : n < 1000 ? compactDecimal(n) : compactNumber(n);
+    return rate + unit;
+  }
+
+  function speedDescription(metrics, latest) {
+    const rate = latest ? speedSample(metrics, 'latestTps') : turnSpeed(metrics);
+    if (rate == null) return en() ? 'No timed output for this turn.' : '本轮暂无可计时的输出。';
+    const source = readField(metrics, 'speedSource');
+    if (en()) {
+      const scope = latest ? 'Latest measured output' : 'Current turn';
+      const basis = source === 'message' ? 'reply text tokens divided by the time spent generating that text'
+        : source === 'stream' ? 'streamed tokens divided by streaming time' : 'output tokens per second';
+      return scope + ' · ' + basis + '. Excludes tool wait time.';
+    }
+    const scope = latest ? '最近一次有效输出' : '本轮有效输出';
+    const basis = source === 'message' ? '正文 Token 数除以对应的正文输出时长'
+      : source === 'stream' ? '流式输出 Token 数除以对应的流式输出时长' : '每秒输出的 Token 数';
+    return scope + ' · ' + basis + '，不含工具等待时间。';
   }
 
   function fullNumber(n) {
@@ -1680,11 +1705,6 @@ function compactUsd(usd) {
   function fullTok(n) {
     const text = compactNumber(n);
     return text === '—' ? text : text + ' tok';
-  }
-
-  function metricSpeed(metrics) {
-    if (isApprovalWait(metrics)) return formatSpeed(metrics.tokensPerSecond);
-    return metrics.tokensPerSecond == null && isTurnLive(metrics) ? copy.measuring : formatSpeed(metrics.tokensPerSecond);
   }
 
   function formatCost(n, unpricedSteps = 0) {
@@ -1715,7 +1735,8 @@ function compactUsd(usd) {
     const segs = metrics ? readSegments(metrics) : null;
     const limit = metrics ? finite(readField(metrics, 'contextLimitTokens')) : null;
     const used = metrics ? finite(readField(metrics, 'contextUsedTokens')) : null;
-    if (segs) {
+    const valid = host !== 'codex' || (limit > 0 && used != null && segs && segs.sys + segs.tool + segs.msg === used);
+    if (segs && valid) {
       // Inconsistent/lagging segment packets must not overflow the shared track.
       const denom = Math.max(limit || 0, used ?? (segs.sys + segs.tool + segs.msg), 1);
       const pct = n => Math.max(0, Math.min(100, (n / denom) * 100));
@@ -1726,7 +1747,7 @@ function compactUsd(usd) {
   }
 
   function roleLabel(metrics) {
-    const role = String(readField(metrics, 'paneKind') || readField(metrics, 'sessionRole') || '').toLowerCase();
+    const role = [readField(metrics, 'paneKind'), readField(metrics, 'sessionRole')].join(' ').toLowerCase();
     if (/subagent|sub-agent|child|nested|子智能体/.test(role)) return copy.roleSub;
     return copy.roleMain;
   }
@@ -1799,7 +1820,8 @@ function compactUsd(usd) {
       const ratioRaw = finite(stage.usedRatio ?? stage.peakRatio);
       const hasData = stage.hasUsageData !== undefined ? stage.hasUsageData === true : ratioRaw != null || finite(stage.usedTokens) != null || finite(stage.turns) != null;
       const pending = !hasData;
-      const active = stage.isActive !== undefined ? Boolean(stage.isActive) : idx === stages.length - 1;
+      const peakOnly = stage.peakRatio != null && stage.usedRatio == null && stage.usedTokens == null;
+      const active = !peakOnly && (stage.isActive !== undefined ? Boolean(stage.isActive) : idx === stages.length - 1);
       const title = String(stage.shortLabel || stage.modelDisplayName || stage.modelId || stage.model || '—');
       const roleText = stageRoleBadge(stage);
       let value = copy.pending;
@@ -1813,7 +1835,8 @@ function compactUsd(usd) {
           const approx = stage.isFallbackCapacity ? '~' : '';
           value = (used == null ? '—' : compactNumber(used)) + ' / ' + approx + (cap ? compactNumber(cap) : '—');
         } else if (ratioRaw != null) {
-          value = formatPercent(ratioRaw ?? 0, Boolean(stage.isFallbackCapacity)) + (turns != null ? ' · ' + compactNumber(turns) + (en() ? ' turns' : ' 轮') : '');
+          value = (peakOnly ? (en() ? 'Peak ' : '峰值 ') : '') + formatPercent(ratioRaw, Boolean(stage.isFallbackCapacity)) +
+            (turns != null ? ' · ' + compactNumber(turns) + (en() ? ' turns' : ' 轮') : '');
         } else if (turns != null) {
           value = compactNumber(turns) + (en() ? ' turns' : ' 轮');
         }
@@ -1971,22 +1994,22 @@ function compactUsd(usd) {
     try { return decodeURIComponent(m[1].replace(/\+/g, ' ')); } catch { return m[1]; }
   }
 
-  function readNamed(el, attribute) {
+  function readNamed(el, attribute, pane, ancestorsOnly = false) {
     if (!el || !el.closest || !attribute) return '';
     let named = '';
     try {
-      const paneSel = [selectors.pane?.nested, NESTED_SUBPANE, selectors.pane?.main, '[data-pane-id]'].filter(Boolean).join(', ');
-      const pane = el.closest(paneSel);
       // An unbound nested pane is not evidence for its parent's conversation.
       for (let node = el; node; node = node.parentElement) {
         named = node.getAttribute?.(attribute) || '';
         if (named || node === pane) break;
       }
-      if (!named && pane) {
+      if (!named && pane && !ancestorsOnly) {
         for (const node of pane.querySelectorAll('[' + attribute + ']')) {
-          if (node.closest(paneSel) !== pane || node.closest(NESTED_CARD)) continue;
-          named = node.getAttribute(attribute) || '';
-          if (named) break;
+          if (!inSamePane(node, pane) || node.closest(NESTED_CARD + ', ' + MESSAGE_CONTENT + ', [hidden], [aria-hidden="true"]')) continue;
+          const candidate = normalizeThreadId(node.getAttribute(attribute));
+          if (!candidate || !isRenderedComposer(node, false)) continue;
+          if (named && named !== candidate) return '';
+          named = candidate;
         }
       }
     } catch { named = ''; }
@@ -2005,7 +2028,7 @@ function compactUsd(usd) {
   }
 
   function idFromNode(node) {
-    if (!node || node.closest?.('[data-omnibox-hud]')) return '';
+    if (!node || node.closest?.('[data-gptbox-hud]')) return '';
     const threadKind = node.getAttribute?.('data-app-action-sidebar-thread-kind');
     if (host === 'codex' && threadKind && threadKind !== 'local') return '';
     for (const attr of [
@@ -2032,7 +2055,7 @@ function compactUsd(usd) {
       let nodes;
       try { nodes = document.querySelectorAll(part); } catch { continue; }
       for (const node of nodes) {
-        if (node.closest?.('[hidden], [aria-hidden="true"]') || !isRenderedComposer(node, false)) continue;
+        if (node.closest?.('[hidden], [aria-hidden="true"], ' + NESTED_CARD + ', ' + NESTED_SUBPANE + ', ' + MESSAGE_CONTENT) || !isRenderedComposer(node, false)) continue;
         const id = idFromNode(node);
         if (id) return id;
       }
@@ -2052,16 +2075,37 @@ function compactUsd(usd) {
   }
 
   const NESTED_SUBPANE = '[data-testid="subagent-tab-conversation"], [data-testid="side-question-tab-conversation"], [data-testid="subagent-tab-content"], [data-testid="side-question-tab-content"], [data-media-drop-scope="subpane"]';
-  const NESTED_CARD = '[data-testid*="subagent-card"], [data-testid="browser-subagent-row"], [data-testid="running-items-card"], [data-testid="tool-call"], [data-testid="tool-invocation"]';
+  const SUBAGENT_CARD = '[data-testid*="subagent-card"], [data-testid="browser-subagent-row"], [aria-label^="Open Subagent:" i], [aria-label^="打开子智能体"], [aria-label^="打开子代理"]';
+  const NESTED_CARD = SUBAGENT_CARD + ', [data-testid="running-items-card"], [data-testid="tool-call"], [data-testid="tool-invocation"]';
+  const LOCAL_PANE_SCOPE = [selectors.pane?.nested, NESTED_SUBPANE, '[data-pane-id]', '[data-split-root="true"] > *'].filter(Boolean).join(', ');
+  const PANE_SCOPE = [LOCAL_PANE_SCOPE, selectors.pane?.main, '[data-testid="conversation-view"]', 'main', '[role="main"]'].filter(Boolean).join(', ');
+  const MESSAGE_CONTENT = 'article, [data-message-author-role], [data-message-id], [data-testid="conversation-turn"], .rendered-markdown, pre, code';
   const VOICE_RE = /voice|dictat|microphone|audio-record|speech|record-audio|语音|录音|听写|麦克风/i;
 
   function isNestedSubpane(el) {
     try { return !!el?.closest?.(NESTED_SUBPANE); } catch { return false; }
   }
 
-  function allowUrlFallback(el) {
+  // Some Work layouts place independent composers under an unmarked main.
+  // Stop at the last ancestor that still belongs to this editor alone.
+  function separatePane(el, composers) {
+    if (host !== 'codex' || !el?.closest || composers.length < 2) return null;
+    const pane = el.closest(PANE_SCOPE);
+    const peers = composers.filter(other => other !== el && other.closest(PANE_SCOPE) === pane);
+    if (!peers.length) return null;
+    let own = el;
+    while (own.parentElement && own !== pane && !peers.some(peer => own.parentElement.contains(peer))) own = own.parentElement;
+    return own;
+  }
+
+  function inSamePane(node, pane) {
+    return (!pane || pane.contains(node)) && node.closest(PANE_SCOPE) === (pane?.closest(PANE_SCOPE) || null);
+  }
+
+  function allowUrlFallback(el, composers) {
     if (isNestedSubpane(el)) return false;
     if (typeof document === 'undefined' || !document.querySelectorAll) return true;
+    if (host === 'codex' && (composers || findComposers(document, selectors)).filter(isWorkspaceMainInput).length > 1) return false;
     let views = 0;
     let panes = 0;
     try { views = document.querySelectorAll('[data-testid="conversation-view"]').length; } catch { views = 0; }
@@ -2077,87 +2121,94 @@ function compactUsd(usd) {
     return true;
   }
 
-  function isNewOrBlankSurface(loc, el) {
+  function isNewOrBlankSurface(loc, el, allowGlobal, pane) {
     const place = loc || (typeof location !== 'undefined' ? location : {});
     for (const part of routeHaystack(place)) {
       const text = String(part || '').replace(/^#?!?/, '');
-      if ((!el || allowUrlFallback(el)) && BLANK_ROUTE_RE.test(text.startsWith('/') ? text : '/' + text)) return true;
+      if ((!el || allowGlobal) && BLANK_ROUTE_RE.test(text.startsWith('/') ? text : '/' + text)) return true;
     }
     if (typeof document === 'undefined' || !document.querySelectorAll) return false;
     let nodes = [];
-    const paneSelector = [NESTED_SUBPANE, '[data-pane-id]', selectors.pane?.main].filter(Boolean).join(', ');
-    const pane = el?.closest?.(paneSelector);
     try {
       nodes = (pane || document).querySelectorAll('h1, h2, h3, [role="heading"], [data-testid*="empty"], [data-empty-state]');
     } catch { return false; }
     for (const node of nodes) {
-      if (node.closest?.('[data-omnibox-hud], [hidden], [aria-hidden="true"]')) continue;
-      if (pane && node.closest(paneSelector) !== pane) continue;
+      if (node.closest?.('[data-gptbox-hud], [hidden], [aria-hidden="true"], ' + MESSAGE_CONTENT + ', ' + NESTED_CARD)) continue;
+      if (pane && !inSamePane(node, pane)) continue;
       if (!isRenderedComposer(node, false)) continue;
       const text = (node.textContent || '').replace(/\s+/g, ' ').trim();
       if (/^(?:new chat|新对话|今天想聊点什么[？?]?|What can I help with[？?]?|Where should we pick up[？?]?|you're viewing a blank page|您正在浏览空白页)$/i.test(text)) return true;
     }
-    const turns = (pane || document).querySelector('[data-testid="conversation-turn-list"]');
-    if (turns && !turns.children.length && !turns.textContent.trim()
+    const lists = (pane || document).querySelectorAll('[data-testid="conversation-turn-list"]');
+    const ownLists = [...lists].filter(list => (!pane || inSamePane(list.parentElement, pane)) &&
+      !list.closest('[hidden], [aria-hidden="true"], ' + NESTED_CARD) && isRenderedComposer(list, false));
+    if (ownLists.length && ownLists.every(list => !list.children.length && !list.textContent.trim())
       && !conversationIdFromLocation({ pathname: place.pathname || '', hash: place.hash || '', search: '' })) return true;
     return false;
   }
 
-  function aboveComposerId(el) {
+  function aboveComposerId(el, pane) {
     if (!el || typeof el.closest !== 'function') return '';
     const read = node => normalizeThreadId(node?.getAttribute?.('data-above-composer-conversation-id') || '');
     try {
       for (let node = el; node; node = node.parentElement) {
         const id = read(node);
         if (id) return id;
+        if (node === pane) break;
       }
-      const paneSel = [selectors.pane?.nested, NESTED_SUBPANE, selectors.pane?.main, '[data-pane-id]', 'main', '[role="main"]'].filter(Boolean).join(', ');
-      const pane = el.closest(paneSel);
-      const root = el.closest('[data-codex-composer-root]') || pane?.querySelector?.('[data-codex-composer-root]');
-      if (!root || (pane && !pane.contains(root))) return '';
+      const root = el.closest('[data-codex-composer-root]');
+      if (!root || root === pane || (pane && !pane.contains(root))) return '';
       for (let sib = root.previousElementSibling; sib; sib = sib.previousElementSibling) {
-        if (pane && !pane.contains(sib)) break;
-        const id = read(sib);
-        if (id) return id;
-        const nested = sib.querySelector?.('[data-above-composer-conversation-id]');
-        if (nested && (!pane || pane.contains(nested))) {
-          const nestedId = read(nested);
-          if (nestedId) return nestedId;
+        if (sib.matches('[data-codex-composer-root]')) break;
+        for (const node of [sib, ...sib.querySelectorAll('[data-above-composer-conversation-id]')]) {
+          const id = read(node);
+          if (!id || !inSamePane(node, pane) || node.closest(NESTED_CARD + ', ' + MESSAGE_CONTENT + ', [hidden], [aria-hidden="true"]')) continue;
+          if (isRenderedComposer(node, false)) return id;
         }
       }
     } catch { /* ignore */ }
     return '';
   }
 
-  function extractConversationId(el, loc) {
+  function extractConversationId(el, loc, composers, separate) {
+    if (!composers && host === 'codex' && typeof document !== 'undefined') {
+      composers = findComposers(document, selectors);
+      separate = separatePane(el, composers);
+    }
+    const pane = separate || el?.closest?.(PANE_SCOPE);
+    const allowGlobal = allowUrlFallback(el, composers);
     // Empty-page evidence wins over stale composer attributes and sidebar rows.
-    if (host === 'codex' && isNewOrBlankSurface(loc, el)) return '';
+    if (host === 'codex' && isNewOrBlankSurface(loc, el, allowGlobal, pane)) return '';
     const attribute = (selectors.pane && selectors.pane.slotAttr) || (host === 'codex' ? 'data-thread-id' : 'data-cascade-id');
-    const named = normalizeThreadId(readNamed(el, attribute));
+    const named = normalizeThreadId(readNamed(el, attribute, pane, host === 'codex'));
     if (named) return named;
     const place = loc || (typeof location !== 'undefined' ? location : {});
     if (host === 'codex') {
       const extras = Array.isArray(selectors.conversationId?.attributes)
         ? selectors.conversationId.attributes
         : ['data-thread-id', 'data-conversation-id', 'data-response-update-thread', 'data-response-annotation-conversation'];
-      for (const extra of extras) {
-        if (!extra || extra === attribute || extra === 'data-above-composer-conversation-id') continue;
-        const alt = normalizeThreadId(readNamed(el, extra));
+      const local = extras.filter(extra => extra && extra !== attribute && extra !== 'data-above-composer-conversation-id');
+      for (const extra of local) {
+        const alt = normalizeThreadId(readNamed(el, extra, pane, true));
         if (alt) return alt;
       }
       // ChatGPT.app 26.1201 puts the id on the sibling above the composer root.
       // Never scan the whole document: another pane's portal must not bind this input.
-      const aboveId = aboveComposerId(el);
+      const aboveId = aboveComposerId(el, pane);
       if (aboveId) return aboveId;
+      for (const key of [attribute, ...local]) {
+        const alt = normalizeThreadId(readNamed(el, key, pane));
+        if (alt) return alt;
+      }
     }
-    if (isNewOrBlankSurface(place, el)) return '';
+    if (host !== 'codex' && isNewOrBlankSurface(place, el, allowGlobal, pane)) return '';
     // The workspace main input trusts the active local tab over a stale shell URL.
-    if (host === 'codex' && isWorkspaceMainInput(el) && allowUrlFallback(el)) {
+    if (host === 'codex' && isWorkspaceMainInput(el) && allowGlobal) {
       const side = activeSidebarConversationId();
       if (side) return side;
     }
     // Split panes and nested subagent / side-question panes must not inherit the shell URL.
-    if (!allowUrlFallback(el)) return '';
+    if (!allowGlobal) return '';
     return conversationIdFromLocation(place);
   }
 
@@ -2179,22 +2230,27 @@ function compactUsd(usd) {
 
   const paneIds = new WeakMap();
   let nextPane = 0;
-  function paneSlotId(el) {
-    const paneSelector = [selectors.pane?.nested, NESTED_SUBPANE, '[data-pane-id]', selectors.pane?.main].filter(Boolean).join(', ');
+  function paneSlotId(el, separate, names) {
+    const paneSelector = PANE_SCOPE;
     const attribute = selectors.pane?.slotAttr;
     const surface = surfaceSelector();
     // `[data-composer-input]` can sit on the editor itself; a slot must key on the
     // enclosing composer so attribute churn (thread ids) never re-keys the dock.
     const surfaceFrom = isEditableInterior(el) && el.parentElement ? el.parentElement : el;
-    const localPane = el.closest([selectors.pane?.nested, NESTED_SUBPANE, '[data-pane-id]', '[data-split-root="true"] > *'].filter(Boolean).join(', '));
+    const localPane = el.closest(LOCAL_PANE_SCOPE);
     const main = el.closest(selectors.pane?.main || 'main');
     const separateSurface = main && findComposers(main, selectors).length > 1
       ? (el.closest('[data-codex-composer-root], [data-codex-composer], form') || composerSurface(el)) : null;
-    const pane = localPane || separateSurface || (paneSelector && el.closest(paneSelector)) || (attribute && el.closest('[' + attribute + ']')) ||
+    const pane = separate || localPane || separateSurface || (paneSelector && el.closest(paneSelector)) || (attribute && el.closest('[' + attribute + ']')) ||
       (surface && surfaceFrom.closest(surface)) || el.closest('form') || el;
     const named = pane.getAttribute('data-pane-id');
-    if (named) return named;
-    if (!paneIds.has(pane)) paneIds.set(pane, 'pane-' + (++nextPane));
+    if (named && names.get(named) === 1) return named;
+    // Repeated pane labels are not identities. Keep one stable slot per element.
+    if (!paneIds.has(pane) || names.has(paneIds.get(pane))) {
+      let fresh;
+      do { fresh = 'pane-' + (++nextPane); } while (names.has(fresh));
+      paneIds.set(pane, fresh);
+    }
     return paneIds.get(pane);
   }
 
@@ -2229,7 +2285,7 @@ function compactUsd(usd) {
     const found = [];
     try {
       root.querySelectorAll(inputSel).forEach(el => {
-        if (el.closest('[hidden], [aria-hidden="true"], [data-omnibox-hud]')) return;
+        if (el.closest('[hidden], [aria-hidden="true"], [data-gptbox-hud]')) return;
         if (matchesExclude(el, sel.exclude)) return;
         if (el.closest('[role="dialog"]') && host === 'codex') return;
         if (host === 'codex' && !looksLikeComposer(el)) return;
@@ -2567,7 +2623,7 @@ function compactUsd(usd) {
       this.pinned = null;
       this.disposed = false;
       this.root = document.createElement('div');
-      this.root.setAttribute('data-omnibox-hud', slotId);
+      this.root.setAttribute('data-gptbox-hud', slotId);
       this.shadow = this.root.attachShadow({ mode: 'open' });
       this.shadow.innerHTML = '<style>' + CSS + '</style>' + hudShellMarkup();
       this.buttons = {}; this.popovers = {};
@@ -2629,7 +2685,7 @@ function compactUsd(usd) {
       if (bottomDock && document.body) {
         if (!this.spacer) {
           this.spacer = document.createElement('div');
-          this.spacer.setAttribute('data-omnibox-hud-spacer', '');
+          this.spacer.setAttribute('data-gptbox-hud-spacer', '');
           this.spacer.setAttribute('aria-hidden', 'true');
           this.spacer.style.cssText = 'width:100%;height:32px;flex:none;pointer-events:none;visibility:hidden';
           this.resizeObserver?.observe(this.spacer);
@@ -2813,11 +2869,10 @@ function compactUsd(usd) {
     domIsStreaming(metrics = this.metrics) {
       const explicit = readField(metrics, 'domIsStreaming');
       if (typeof explicit === 'boolean') return explicit;
-      return probePaneActivity(this.activityRoot()).isStreaming;
+      return probePaneActivity(this.activityRoot(), metrics).isStreaming;
     }
     activityRoot() {
-      const paneSelector = [selectors.pane?.nested, '[data-pane-id]', selectors.pane?.main, NESTED_SUBPANE, '[data-testid="conversation-view"]'].filter(Boolean).join(', ');
-      return this.hostEl?.closest?.(paneSelector) || composerSurface(this.hostEl);
+      return this.separatePane || this.hostEl?.closest?.(PANE_SCOPE) || composerSurface(this.hostEl);
     }
     clockSeconds(clock, now = monotonicNow()) {
       return clock ? Math.max(clock.shown, clock.base + Math.max(0, now - clock.at) / 1000 * clock.rate) : null;
@@ -2906,7 +2961,7 @@ function compactUsd(usd) {
       const now = monotonicNow();
       const turns = finite(metrics.turnCount) ?? 0;
       const hasSubagent = (finite(metrics.activeSubagents) || 0) > 0 || readField(metrics, 'isSubagentRunning') === true;
-      const dom = authoritative ? this.domIsStreaming(metrics) : probePaneActivity(this.activityRoot()).isStreaming;
+      const dom = authoritative ? this.domIsStreaming(metrics) : probePaneActivity(this.activityRoot(), metrics).isStreaming;
       const modelSteps = finite(readField(metrics, 'activeModelStepCount'));
       const toolSteps = finite(readField(metrics, 'activeToolStepCount'));
       const domStopped = !authoritative && this.lastDomStreaming === true && !dom && !hasSubagent && !(modelSteps > 0) && !(toolSteps > 0);
@@ -3020,9 +3075,9 @@ function compactUsd(usd) {
       const subpaneActive = (pane === 'subagent' || pane === 'btw' || roleLabel(metrics) === copy.roleSub) &&
         ((readField(metrics, 'activeModelStepCount') || 0) > 0 || (readField(metrics, 'activeToolStepCount') || 0) > 0 || isTurnLive(metrics));
       const frozen = ['cached', 'remote_stale', 'new_chat', 'loading', 'unavailable'].includes(metrics.availability);
-      const domPhase = probePaneActivity(this.activityRoot());
+      const domPhase = probePaneActivity(this.activityRoot(), metrics);
       const foregroundStreaming = domPhase.isStreaming || this.domIsStreaming(metrics);
-      const waiting = !frozen && isApprovalWait(metrics);
+      const waiting = !frozen && (isApprovalWait(metrics) || metrics.waitingForAgent === true);
       const cls = waiting ? 'waiting' : frozen || (!foregroundStreaming && !subpaneActive) ? 'idle' : domPhase.isStreaming ? domPhase.activityPhase :
         (readField(metrics, 'activeToolStepCount') > 0 && subpaneActive ? 'executing' : activityClass(metrics.activity, readField(metrics, 'activityPhase')));
       for (const dot of this.shadow.querySelectorAll('.hud-status-dot')) {
@@ -3048,7 +3103,7 @@ function compactUsd(usd) {
         tag.setAttribute('data-subagent-active', 'true');
         tag.setAttribute('data-subagent-count', String(Math.round(active)));
         if (sep) sep.textContent = ' · ';
-        if (count) count.textContent = active > 1 ? compactNumber(active) : '';
+        if (count) count.textContent = compactNumber(active);
       } else {
         tag.hidden = true;
         tag.removeAttribute('data-subagent-active');
@@ -3087,15 +3142,25 @@ function compactUsd(usd) {
       if (turnDot) turnDot.hidden = true;
       this.text('.hud-turn-text', copy.newChat);
       this.text('.hud-speed', '');
+      for (const el of this.shadow.querySelectorAll('#val-tps, #val-tps-latest')) {
+        el.removeAttribute('title');
+        el.removeAttribute('aria-description');
+      }
       this.text('[data-live="turn"]', '—');
       this.text('.hud-tok-total', '—');
       this.text('.hud-cache-val', '—');
       this.text('#hud-txt-context', '—');
+      this.text('#pop-ctx-prefix', copy.context);
+      this.text('#lbl-ctx-peak', copy.peak);
+      this.text('#lbl-ctx-compactions', copy.compactions);
+      this.text('#lbl-ctx-stages', copy.stages);
+      this.showRow('row-ctx-model', true);
       this.setModelTag('');
       this.syncSubagentTag({ activeSubagents: 0 });
       const badge = this.shadow.querySelector('.hud-compaction-badge');
       if (badge) {
         badge.hidden = true;
+        badge.removeAttribute('aria-label');
         badge.textContent = '';
         badge.className = 'hud-compaction-badge is-compaction-low';
       }
@@ -3129,7 +3194,10 @@ function compactUsd(usd) {
         if (el) el.style.width = '0%';
       }
       const track = this.shadow.querySelector('#pop-ctx-track');
-      if (track) track.setAttribute('aria-valuenow', '0');
+      if (track) {
+        track.removeAttribute('aria-valuenow');
+        track.style.backgroundImage = '';
+      }
       this.buttons.session.setAttribute('aria-label', copy.title + ': ' + copy.newChat);
       this.buttons.tokens.setAttribute('aria-label', copy.usage + ': —');
       this.buttons.context.setAttribute('aria-label', copy.context + ': —');
@@ -3158,36 +3226,51 @@ function compactUsd(usd) {
         this.text('.hud-turn-text', formatCompactTurn(view.currentTurnDurationSec));
         this.text('[data-live="turn"]', dur);
       }
-      this.text('.hud-speed', remote ? '' : ' · ' + (readField(view, 'averageTps') != null ? compactBarNumber(Math.round(readField(view, 'averageTps'))) + ' tok/s' : view.tokensPerSecond != null ? compactBarNumber(Math.round(view.tokensPerSecond)) + ' tok/s' : metricSpeed(view)));
+      const speed = formatSpeed(turnSpeed(view));
+      this.text('.hud-speed', remote ? '' : ' · ' + speed);
       this.text('.hud-tok-total', formatTok(this.tickTokens(view)));
       this.text('.hud-cache-val', formatPercent(view.cacheHitRatio, false));
       this.text('#pop-tokens-badge', fullTok(view.totalTokens));
       this.syncSubagentTag(view);
-      this.text('#hud-txt-context', formatPercent(view.contextFillRatio, view.contextIsApproximate));
-      const contextStage = normalizeStages(view).find(stage => stage.isActive);
-      const count = this.setCompaction(contextStage?.compactionCount ?? view.compactionCount);
+      const cached = view.availability === 'cached' || view.availability === 'remote_stale';
+      this.text('#hud-txt-context', (cached ? (en() ? 'Cached ' : '缓存 ') : '') + formatPercent(view.contextFillRatio, view.contextIsApproximate));
+      const stages = normalizeStages(view);
+      const contextStage = stages.find(stage => stage.isActive);
+      const count = this.setCompaction(view.activeModelCompactionCount ?? contextStage?.compactionCount ?? view.compactionCount);
       const steps = finite(readField(view, 'stepCount') ?? detail.steps);
       const turns = finite(view.turnCount);
       this.text('#pop-session-badge', (turns == null ? '—' : compactNumber(turns)) + (en() ? ' turns · ' : ' 轮 · ') + (steps == null ? '—' : compactNumber(steps)) + (en() ? ' steps' : ' 步'));
       this.text('#val-model-dur', formatDuration(view.modelTimingKnown === false ? null : detail.modelDurationSec));
       this.text('#val-tool-dur', formatDuration(detail.toolDurationSec));
       this.text('#val-ttft', formatLatency(detail.ttftSec));
-      this.text('#val-tps', readField(view, 'averageTps') != null ? formatSpeed(readField(view, 'averageTps')) : metricSpeed(view));
+      this.text('#val-tps', speed);
       this.text('#val-ttft-latest', formatLatency(finite(readField(view, 'latestTtftSec'))));
-      this.text('#val-tps-latest', formatSpeed(finite(readField(view, 'latestTps'))));
+      this.text('#val-tps-latest', formatSpeed(speedSample(view, 'latestTps')));
+      for (const id of ['val-tps', 'val-tps-latest']) {
+        const el = this.shadow.querySelector('#' + id);
+        const description = speedDescription(view, id === 'val-tps-latest');
+        el.setAttribute('aria-description', description);
+        el.title = description;
+      }
       const active = finite(view.activeSubagents) || 0;
       const subCount = finite(readField(view, 'subagentCount')) || 0;
       const subSteps = finite(readField(view, 'subagentSteps')) || 0;
       const stepBit = subSteps > 0 ? (en() ? ' (' + compactNumber(subSteps) + copy.subSteps.trim() + ')' : '（' + compactNumber(subSteps) + copy.subSteps + '）') : '';
-      const subOn = active > 0 || subCount > 0;
+      const waiting = finite(view.waitingSubagents) || 0;
+      const subOn = active > 0 || waiting > 0 || subCount > 0;
       this.showRow('row-subagent-status', subOn);
-      this.text('#val-subagent-status', active > 0 ? compactNumber(active) + copy.subRunning + stepBit : subCount > 0 ? copy.subScheduled + compactNumber(subCount) + copy.subScheduledTail + stepBit : '—');
+      const waitingText = waiting ? ' · ' + compactNumber(waiting) + (en() ? ' waiting' : ' 个等待中') : '';
+      const runningText = compactNumber(active) + copy.subRunning + waitingText;
+      const totalText = copy.subScheduled + compactNumber(subCount) + copy.subScheduledTail;
+      const showBoth = host === 'codex' && subCount > 0 && view.availability !== 'cached' && view.availability !== 'remote_stale';
+      this.text('#val-subagent-status', subOn ? (showBoth ? runningText + ' · ' + totalText : active > 0 ? runningText : totalText) + stepBit : '—');
       let note = readField(view, 'sessionStatusNote') || (view.association === 'recent-session' ? copy.recent : '');
       if (!readField(view, 'sessionStatusNote')) {
         if (view.availability === 'remote_unbridged') note = copy.remoteUnbridged;
         else if (view.availability === 'remote_stale') note = copy.remoteStale;
         else if (view.availability === 'cached') note = copy.cachedNote;
         else if (view.availability === 'partial') note = copy.partialNote;
+        else if (view.waitingForAgent) note = en() ? 'Waiting for another agent' : '正在等待其他智能体';
       }
       const noteEl = this.shadow.querySelector('#hud-session-status-note');
       if (noteEl) {
@@ -3216,7 +3299,8 @@ function compactUsd(usd) {
       this.text('#pop-ctx-pct', view.contextFillRatio == null ? '—' : (view.contextIsApproximate ? '~' : '') + compactPercent(view.contextFillRatio));
       const used = finite(readField(view, 'contextUsedTokens'));
       const limit = finite(readField(view, 'contextLimitTokens'));
-      this.text('#pop-ctx-capacity', compactNumber(used) + ' / ' + (view.contextIsApproximate && limit != null ? '~' : '') + compactNumber(limit));
+      const formatCapacity = host === 'codex' && view.contextIsApproximate === false ? fullNumber : compactNumber;
+      this.text('#pop-ctx-capacity', formatCapacity(used) + ' / ' + (view.contextIsApproximate && limit != null ? '~' : '') + formatCapacity(limit));
       const layout = segmentPercents(view);
       if (layout.explicit) {
         this.text('#val-seg-sys', fullTok(layout.tokens.sys));
@@ -3230,21 +3314,33 @@ function compactUsd(usd) {
       const stepHit = finite(readField(view, 'lastStepCacheHitRatio'));
       this.text('#val-ctx-step-cache', stepHit == null ? '—' : compactPercent(stepHit));
       const peak = finite(readField(view, 'peakContextTokens'));
-      this.text('#val-ctx-peak', peak == null ? '—' : fullTok(peak));
-      this.text('#val-ctx-compactions', Number.isFinite(view.compactionCount) ? compactNumber(Math.max(0, Math.floor(view.compactionCount))) + (en() ? '' : ' 次') : '—');
+      const splitModel = stages.length > 1 && view.activeModelCompactionCount != null;
+      const modelPeak = finite(view.activeModelPeakContextTokens);
+      if (host === 'codex') {
+        const note = en() ? 'Highest recorded request usage, including compaction requests.' : '按实际请求记录取峰值，包含上下文压缩请求。';
+        this.shadow.querySelector('#lbl-ctx-peak').setAttribute('title', note);
+      }
+      this.text('#lbl-ctx-peak', splitModel ? (en() ? 'Peak · model / session' : '峰值（当前模型 / 会话）') : copy.peak);
+      this.text('#val-ctx-peak', splitModel ? compactNumber(modelPeak) + ' / ' + fullTok(peak) : fullTok(peak));
+      this.text('#lbl-ctx-compactions', splitModel ? (en() ? 'Compactions · model / session' : '压缩（当前模型 / 会话）') : copy.compactions);
+      const compactions = Number.isFinite(view.compactionCount) ? compactNumber(Math.max(0, Math.floor(view.compactionCount))) + (en() ? '' : ' 次') : '—';
+      this.text('#val-ctx-compactions', (splitModel ? compactNumber(view.activeModelCompactionCount) + ' / ' : '') + compactions);
       const modelName = view.modelShortName || (Array.isArray(detail.usedModels) && detail.usedModels[0]) || '—';
       this.text('#val-ctx-model', modelName);
-      const stages = normalizeStages(view);
       const wrap = this.shadow.querySelector('#hud-ctx-stages-wrap');
       const showStages = stages.some(stage => !stage.isActive) && shouldShowStages(view, stages);
-      const activeStage = stages.find(stage => stage.isActive) || stages[stages.length - 1];
+      const activeStage = contextStage || (stages.some(stage => stage.isActive !== undefined) ? undefined : stages.at(-1));
+      this.text('#lbl-ctx-stages', splitModel ? (en() ? 'Prior models' : '曾用模型') : copy.stages);
       if (role && activeStage && stageRoleBadge(activeStage)) {
         role.hidden = false; role.textContent = stageRoleBadge(activeStage);
         role.className = 'hud-role-badge is-role-' + (['plan', 'planner'].includes(activeStage.role) ? 'planner' : 'executor');
       }
       this.setModelTag(stages.length > 1 ? (activeStage?.shortLabel || activeStage?.modelDisplayName || view.modelShortName || '') : '');
       this.showRow('row-ctx-model', !showStages);
-      if (showStages && activeStage) this.text('#pop-ctx-prefix', copy.context + ' · ' + (activeStage.shortLabel || activeStage.modelDisplayName || modelName));
+      if (cached) {
+        const at = finite(view.updatedAtMs);
+        this.text('#pop-ctx-prefix', copy.cachedNote + (at ? ' · ' + new Date(at).toLocaleTimeString([], { hour12: false }) : ''));
+      } else if (showStages) this.text('#pop-ctx-prefix', copy.context + ' · ' + (activeStage?.shortLabel || activeStage?.modelDisplayName || modelName));
       else this.text('#pop-ctx-prefix', copy.context);
       if (wrap) wrap.hidden = !showStages;
       renderStages(this.shadow.querySelector('#hud-ctx-stages-list'), showStages ? stages.filter(stage => !stage.isActive) : [], this.dark);
@@ -3259,18 +3355,18 @@ function compactUsd(usd) {
       const exact = n => finite(n) == null ? '—' : String(n);
       const fixed = n => finite(n) == null ? '—' : Number(n).toFixed(2);
       this.shadow.querySelector('.hud-container').setAttribute('data-availability', view.availability || 'ready');
-      this.popovers.session.setAttribute('data-exact-summary', 'turns=' + exact(view.turnCount) + '; steps=' + exact(readField(view, 'stepCount')) + '; modelSec=' + fixed(d.modelDurationSec) + '; toolSec=' + fixed(d.toolDurationSec) + '; ttftSec=' + fixed(d.ttftSec) + '; tps=' + fixed(readField(view, 'averageTps') ?? view.tokensPerSecond) + '; compactions=' + exact(view.compactionCount));
+      this.popovers.session.setAttribute('data-exact-summary', 'turns=' + exact(view.turnCount) + '; steps=' + exact(readField(view, 'stepCount')) + '; modelSec=' + fixed(d.modelDurationSec) + '; toolSec=' + fixed(d.toolDurationSec) + '; ttftSec=' + fixed(d.ttftSec) + '; tps=' + exact(turnSpeed(view)) + '; latestTps=' + exact(speedSample(view, 'latestTps')) + '; compactions=' + exact(view.compactionCount));
       this.popovers.tokens.setAttribute('data-exact-summary', 'total=' + exact(view.totalTokens) + '; uncachedInput=' + exact(t.uncachedInput) + '; cachedRead=' + exact(t.cacheRead) + '; cacheWrite=' + exact(t.cacheWrite) + '; output=' + exact(t.output) + '; reasoning=' + exact(t.reasoningOutput) + '; reply=' + exact(t.candidateOutput ?? readField(view, 'candidateOutput')));
-      this.popovers.context.setAttribute('data-exact-summary', 'used=' + exact(view.contextUsedTokens) + '; capacity=' + exact(view.contextLimitTokens) + '; peak=' + exact(view.peakContextTokens) + '; compactions=' + exact(view.compactionCount) + '; modelCompactions=' + exact(normalizeStages(view).find(stage => stage.isActive)?.compactionCount ?? view.compactionCount) + '; model=' + (normalizeStages(view).find(stage => stage.isActive)?.modelDisplayName || view.modelShortName || ''));
+      this.popovers.context.setAttribute('data-exact-summary', 'used=' + exact(view.contextUsedTokens) + '; capacity=' + exact(view.contextLimitTokens) + '; peak=' + exact(view.peakContextTokens) + '; compactions=' + exact(view.compactionCount) + '; modelCompactions=' + exact(view.activeModelCompactionCount ?? normalizeStages(view).find(stage => stage.isActive)?.compactionCount ?? view.compactionCount) + '; model=' + (normalizeStages(view).find(stage => stage.isActive)?.modelDisplayName || view.modelShortName || ''));
       const modelTurn = formatDuration(readField(view, 'currentTurnModelDurationSeconds')), toolTurn = formatDuration(readField(view, 'currentTurnToolDurationSeconds'));
       this.shadow.querySelector('#val-turn-dur')?.setAttribute('aria-description', en() ? 'Current turn: model ' + modelTurn + ', tools ' + toolTurn + '.' : '本轮模型用时 ' + modelTurn + '，工具用时 ' + toolTurn + '。');
       const descriptions = en() ? {
-        'val-ttft': 'Mean time to first token across completed model steps.', 'val-tps': 'Output tokens divided by total model time, including first-token latency.',
-        'val-ttft-latest': 'Time to first token of the latest measured step.', 'val-tps-latest': 'Output tokens divided by the full duration of the latest measured step.',
+        'val-ttft': 'Mean time to first token across completed model steps.',
+        'val-ttft-latest': 'Time to first token of the latest measured step.',
         'val-est-cost': 'Equivalent API cost based on model prices; not the subscription charge.', 'val-cache-saved': 'Estimated input cost saved by cache reads.',
       } : {
-        'val-ttft': '已完成模型步骤的平均首字延迟。', 'val-tps': '输出 Token 除以模型完整耗时，包含首字等待时间。',
-        'val-ttft-latest': '最近有效模型步骤的首字延迟。', 'val-tps-latest': '最近有效模型步骤的输出 Token 除以完整耗时。',
+        'val-ttft': '已完成模型步骤的平均首字延迟。',
+        'val-ttft-latest': '最近有效模型步骤的首字延迟。',
         'val-est-cost': '按模型单价折算的等效 API 费用，并非订阅扣费。', 'val-cache-saved': '缓存读取相对普通输入节省的估算费用。',
       };
       for (const [id, description] of Object.entries(descriptions)) this.shadow.querySelector('#' + id)?.setAttribute('aria-description', description);
@@ -3320,7 +3416,13 @@ function compactUsd(usd) {
         this.fillEl.style.fill = computeContextProgressColor(clamped, this.dark);
       }
       const track = this.shadow.querySelector('#pop-ctx-track');
-      if (track) track.setAttribute('aria-valuenow', String(Number.isFinite(ratio) ? Math.round(Math.min(1, Math.max(0, ratio)) * 100) : 0));
+      if (track) {
+        if (Number.isFinite(ratio)) track.setAttribute('aria-valuenow', String(Math.round(clamped * 100)));
+        else track.removeAttribute('aria-valuenow');
+        // A compacted sample can carry a total with no input/output breakdown.
+        track.style.backgroundImage = !layout.explicit && clamped > 0
+          ? 'linear-gradient(to right, ' + computeContextProgressColor(clamped, this.dark) + ' ' + clamped * 100 + '%, transparent 0)' : '';
+      }
       const setW = (sel, n) => {
         const el = this.shadow.querySelector(sel);
         if (el) el.style.width = (Math.round((n || 0) * 1000) / 1000) + '%';
@@ -3333,41 +3435,9 @@ function compactUsd(usd) {
       if (!acceptMetricsPacket(this.cursor, packet)) return false;
       this.cursor = { sessionRevision: packet.sessionRevision, metricsSequence: packet.metricsSequence };
       this.metrics = null; this.shownTokens = null; this.turnHighWaterMark = null; this.frozenClockSnapshot = null; this.settledIdleTurnState = null; this.streamResumeAtMs = null; this.lastDomStreaming = undefined; this.stopTicker(); this.resetTurnClock(); this.close();
-      for (const dot of this.shadow.querySelectorAll('.hud-status-dot')) dot.className = 'hud-status-dot';
-      this.buttons.session.classList.remove('is-executing', 'is-streaming', 'is-generating', 'is-waiting');
-      this.popovers.session.classList.remove('is-executing', 'is-streaming', 'is-generating', 'is-waiting');
-      this.shadow.querySelector('.hud-turns').textContent = '';
-      this.shadow.querySelector('.hud-speed').textContent = '';
-      this.setModelTag('');
-      this.shadow.querySelector('.hud-turn-text').textContent = copy.waiting;
-      const live = this.shadow.querySelector('[data-live="turn"]');
-      if (live) live.textContent = '—';
-      this.shadow.querySelector('.hud-turn-dot').hidden = true;
-      for (const sel of ['.hud-tok-total', '.hud-cache-val', '.hud-context-value']) this.shadow.querySelector(sel).textContent = '—';
-      this.syncSubagentTag({ activeSubagents: 0 });
-      const badge = this.shadow.querySelector('.hud-compaction-badge');
-      badge.hidden = true;
-      badge.textContent = '';
-      badge.className = 'hud-compaction-badge is-compaction-low';
-      this.buttons.context.classList.remove('has-compaction', 'has-model-tag');
-      for (const id of ['val-model-dur', 'val-tool-dur', 'val-ttft', 'val-tps', 'val-ttft-latest', 'val-tps-latest', 'val-subagent-status', 'val-cache-hit', 'val-uncached-in', 'val-cached-read', 'val-cache-write', 'val-output-tok', 'val-reasoning-tok', 'val-est-cost', 'val-cache-saved', 'val-seg-sys', 'val-seg-tool', 'val-seg-msg', 'val-ctx-step-cache', 'val-ctx-peak', 'val-ctx-compactions', 'val-ctx-model']) {
-        this.text('#' + id, '—');
-      }
-      this.text('#pop-session-badge', en() ? '— turns · — steps' : '— 轮 · — 步');
-      this.text('#pop-tokens-badge', '—');
-      this.text('#pop-ctx-pct', '—');
-      this.text('#pop-ctx-capacity', '— / —');
-      this.showRow('row-subagent-status', false);
-      this.showRow('row-cache-write', false);
-      this.showRow('row-reasoning-tok', false);
-      const role = this.shadow.querySelector('#pop-ctx-role');
-      if (role) { role.hidden = true; role.textContent = ''; }
-      const note = this.shadow.querySelector('#hud-session-status-note');
-      if (note) { note.hidden = true; note.textContent = ''; }
-      const wrap = this.shadow.querySelector('#hud-ctx-stages-wrap');
-      if (wrap) wrap.hidden = true;
-      const list = this.shadow.querySelector('#hud-ctx-stages-list');
-      if (list) list.innerHTML = '';
+      this.paintNewChat();
+      this.text('.hud-turn-text', copy.waiting);
+      this.shadow.querySelector('.hud-container').setAttribute('data-availability', 'loading');
       for (const [id, label] of Object.entries({ session: copy.title, tokens: copy.usage, context: copy.context })) {
         this.buttons[id].setAttribute('aria-label', label);
       }
@@ -3388,7 +3458,7 @@ function compactUsd(usd) {
 
   function reportSlots(slots) {
     const report = JSON.stringify({ host, slots, hudMounted: slots.length > 0 });
-    if (report !== lastReport && typeof global.__omniboxHudBridge === 'function') { global.__omniboxHudBridge(report); lastReport = report; }
+    if (report !== lastReport && typeof global.__gptboxHudBridge === 'function') { global.__gptboxHudBridge(report); lastReport = report; }
   }
 
   function clearInstances() {
@@ -3401,20 +3471,21 @@ function compactUsd(usd) {
   }
 
   const HEALTH_MS = 1500;
-  const STREAMING_SELECTOR = '[data-is-streaming="true"], [data-streaming="true"], [data-state="streaming"], [data-testid="stop-button"], [data-testid="stop-generating-button"], [data-testid="input-cancel-button"], [data-testid="agent-loading"], [data-testid="ephemeral-tool-status"], [data-testid="status-loading-spinner"], .animate-shimmer-text, button[aria-label*="stop" i], button[aria-label*="停止"]';
-  const FOREGROUND_SELECTOR = '[data-testid="input-cancel-button"], [data-testid="stop-button"], [data-testid="stop-generating-button"], [data-testid="agent-loading"], [data-state="streaming"], [data-streaming="true"], [data-is-streaming="true"]';
-  const EMBEDDED_CARD = '[aria-label^="Open Subagent:"], [aria-label^="打开子智能体"], [aria-label^="打开子代理"], [data-testid*="subagent-card"], [data-testid="browser-subagent-row"], [data-testid="running-items-card"], [data-testid="tool-call"], [data-testid="tool-invocation"], [data-testid="idle-status-text"]';
-  const EMBEDDED_NON_FOREGROUND_CARD = '[aria-label^="Open Subagent:"], [aria-label^="打开子智能体"], [aria-label^="打开子代理"], [data-testid*="subagent-card"], [data-testid="browser-subagent-row"], [data-testid="running-items-card"], [data-testid="idle-status-text"]';
+  const STREAMING_STATE = '[data-is-streaming="true"], [data-streaming="true"], [data-state="streaming"]';
+  const FOREGROUND_SELECTOR = STREAMING_STATE + ', [data-testid="input-cancel-button"], [data-testid="stop-button"], [data-testid="stop-generating-button"], [data-testid="agent-loading"]';
+  const STREAMING_SELECTOR = FOREGROUND_SELECTOR + ', [data-testid="ephemeral-tool-status"], [data-testid="status-loading-spinner"], .animate-shimmer-text, button[aria-label*="stop" i], button[aria-label*="停止"]';
+  const EMBEDDED_CARD = NESTED_CARD + ', [data-testid="idle-status-text"]';
+  const EMBEDDED_NON_FOREGROUND_CARD = SUBAGENT_CARD + ', [data-testid="running-items-card"], [data-testid="idle-status-text"]';
   const STOP_LABEL = /^(?:Stop generating|Stop|Cancel generation|Cancel\s*[（(][^）)]+[）)]|停止生成|停止|中断|取消\s*[（(][^）)]+[）)])$/i;
 
   function listNodes(root, selector) {
     if (!root || typeof root.querySelectorAll !== 'function') return [];
-    try { return [...root.querySelectorAll(selector)].filter(node => !node.closest('[hidden], [aria-hidden="true"], [data-omnibox-hud]') && isRenderedComposer(node, false)); } catch { return []; }
+    try { return [...root.querySelectorAll(selector)].filter(node => !node.closest('[hidden], [aria-hidden="true"], [data-gptbox-hud]') && isRenderedComposer(node, false)); } catch { return []; }
   }
 
   function isInsideNestedSubpane(view, node) {
     if (!node || typeof node.closest !== 'function') return false;
-    const nested = node.closest(NESTED_SUBPANE);
+    const nested = node.closest(LOCAL_PANE_SCOPE + ', [data-testid="conversation-view"]');
     return !!nested && nested !== view && (typeof view.contains !== 'function' || view.contains(nested));
   }
 
@@ -3441,55 +3512,63 @@ function compactUsd(usd) {
   }
 
   function readRunningSubagents(view) {
-    const cards = listNodes(view, '[data-testid*="subagent-card"], [data-testid="browser-subagent-row"], [aria-label^="Open Subagent:"], [aria-label^="打开子智能体"]');
-    const ids = [];
-    let count = 0;
+    const cards = listNodes(view, SUBAGENT_CARD);
+    const ids = new Set(), running = new Set();
+    const busy = '[data-testid="input-cancel-button"], [data-testid="agent-loading"], [data-state="streaming"], [data-state="running"], [data-testid="status-loading-spinner"], [data-testid="running-subagent-steps-toggle"]';
+    const inactive = /^(?:idle|done|complete[d]?|stopped|killed|aborted|cancelled|canceled|failed|error|paused|blocked|waiting|standing[ _-]?by|needs[ _-]?(?:input|attention|approval|you))$/i;
+    const stopped = node => inactive.test(node.getAttribute('data-agent-state-dot') || '') ||
+      inactive.test(node.getAttribute('data-state') || '') || inactive.test((node.getAttribute('data-testid') || '').replace(/^agent-status-/, ''));
     for (const card of cards) {
-      if (isInsideNestedSubpane(view, card) || cards.some(parent => parent !== card && parent.contains(card))) continue;
-      const id = card.getAttribute('data-conversation-id') || card.getAttribute('data-cascade-id') || card.getAttribute('data-subagent-id') || '';
-      if (/^[\w-]{1,160}$/.test(id)) ids.push(id);
-      if (card.querySelector?.('[data-testid="input-cancel-button"], [data-testid="agent-loading"], [data-state="streaming"], [data-testid="status-loading-spinner"], [data-testid="running-subagent-steps-toggle"]')) count++;
+      if (isInsideNestedSubpane(view, card) || card.parentElement?.closest(SUBAGENT_CARD) || card.closest('[data-testid="subagent-permission-source"]')) continue;
+      const id = normalizeThreadId(card.getAttribute('data-subagent-id') || card.getAttribute('data-thread-id') ||
+        card.getAttribute('data-conversation-id') || card.getAttribute('data-cascade-id'));
+      if (id) ids.add(id);
+      if (stopped(card) || listNodes(card, '[data-agent-state-dot], [data-testid^="agent-status-"]').some(stopped)) continue;
+      if (card.matches(busy) || listNodes(card, busy).some(node => !isInsideNestedSubpane(view, node))) running.add(id || card);
     }
-    return { count, ids: [...new Set(ids)].slice(0, 32) };
+    return { count: running.size, ids: [...ids].slice(0, 32) };
   }
 
-  function probePaneActivity(view) {
+  function probePaneActivity(view, metrics) {
     const idle = { isStreaming: false, activityPhase: 'idle', isSubagentRunning: false, runningSubagentCount: 0, childConversationIds: [], paneKind: paneKindOf(view) };
     if (!view || typeof view.querySelectorAll !== 'function') return idle;
     const kind = idle.paneKind;
-    const isSubpane = kind !== 'main';
     const isSubagentPane = kind === 'subagent';
     const subagents = readRunningSubagents(view);
     idle.isSubagentRunning = subagents.count > 0;
     idle.runningSubagentCount = subagents.count;
     idle.childConversationIds = subagents.ids;
-    let hasIdleStatusBanner = false;
-    if (!isSubpane) {
-      for (const node of listNodes(view, '[data-testid="idle-status-text"]')) {
-        if (isInsideNestedSubpane(view, node)) continue;
-        if ((node.textContent || '').trim()) { hasIdleStatusBanner = true; break; }
-      }
-    }
-    let hasForegroundTurn = false;
+    const worker = host === 'codex' && (isSubagentPane || metrics?.sessionRole === 'subagent');
+    const hasIdleStatusBanner = (kind === 'main' || worker) &&
+      listNodes(view, '[data-testid="idle-status-text"]').some(node => {
+        if (isInsideNestedSubpane(view, node) || !(node.textContent || '').trim()) return false;
+        const card = node.closest(NESTED_CARD);
+        return !card || !view.contains(card);
+      });
+    let hasForegroundTurn = false, hasWorkerLoader = false;
     for (const node of listNodes(view, FOREGROUND_SELECTOR)) {
       if (hasForegroundTurn) break;
       const testId = node.getAttribute?.('data-testid') || '';
-      if (!isSubpane) {
-        if (isInsideNestedSubpane(view, node)) continue;
-        if (typeof node.closest === 'function') {
-          const card = node.closest(EMBEDDED_CARD);
-          if (card && card !== view) continue;
-        }
+      if (isInsideNestedSubpane(view, node)) continue;
+      const card = node.closest(EMBEDDED_CARD);
+      if (card && card !== view && view.contains(card)) continue;
+      // A completed turn may leave its loader mounted while the next turn starts.
+      if (testId === 'agent-loading' && !node.matches(STREAMING_STATE)) {
+        if (hasIdleStatusBanner) continue;
+        // A bare worker loader can survive both completion and disconnection.
+        // Wait for an actual status, a stop control, or the worker log.
+        if (worker) { hasWorkerLoader = true; continue; }
       }
-      if (!isSubpane && testId === 'agent-loading' && hasIdleStatusBanner) continue;
       if (VOICE_RE.test([testId, node.getAttribute?.('aria-label'), node.getAttribute?.('title'), typeof node.className === 'string' ? node.className : ''].join(' '))) continue;
       hasForegroundTurn = true;
     }
-    if (isSubagentPane && listNodes(view, '[data-testid="browser-subagent-thinking"], [data-testid="running-subagent-steps-toggle"], [data-testid="running-subagent-browser-steps"]').length) hasForegroundTurn = true;
+    if (isSubagentPane && listNodes(view, '[data-testid="browser-subagent-thinking"], [data-testid="running-subagent-steps-toggle"], [data-testid="running-subagent-browser-steps"]')
+      .some(node => !isInsideNestedSubpane(view, node) && !node.closest(SUBAGENT_CARD))) hasForegroundTurn = true;
     if (!hasForegroundTurn) {
       for (const btn of listNodes(view, 'button, [role="button"]')) {
         if (hasForegroundTurn) break;
         if (isInsideNestedSubpane(view, btn) || (btn.closest?.(EMBEDDED_CARD) && btn.closest(EMBEDDED_CARD) !== view)) continue;
+        if (btn.closest(MESSAGE_CONTENT)) continue;
         if (typeof btn.closest === 'function' && btn.closest('[role="menu"], [role="listbox"], [role="dialog"], [data-select-popup]')) continue;
         const testId = (btn.getAttribute?.('data-testid') || '').toLowerCase();
         const blob = [testId, typeof btn.className === 'string' ? btn.className : '', btn.getAttribute?.('aria-label'), btn.getAttribute?.('title'), btn.textContent].join(' ');
@@ -3500,7 +3579,7 @@ function compactUsd(usd) {
     }
     let hasApprovalWait = false, hasEphemeralToolRunning = false, hasEphemeralThinking = false;
     for (const node of listNodes(view, '[data-testid="ephemeral-tool-status"]')) {
-      if (!isSubpane && isInsideNestedSubpane(view, node)) continue;
+      if (isInsideNestedSubpane(view, node) || node.closest(SUBAGENT_CARD)) continue;
       const statusText = (node.textContent || '').replace(/\s+/g, ' ').trim();
       if (!statusText) continue;
       if (/(?:Waiting for (?:your )?approval|Awaiting approval|Needs? approval|等待(?:您的)?批准|等待审批|需要批准)/i.test(statusText)) hasApprovalWait = true;
@@ -3508,23 +3587,25 @@ function compactUsd(usd) {
       else hasEphemeralToolRunning = true;
     }
     const embedded = node => {
-      if (isSubpane || typeof node?.closest !== 'function') return false;
+      if (typeof node?.closest !== 'function') return false;
       const card = node.closest(EMBEDDED_NON_FOREGROUND_CARD);
       return !!(card && card !== view);
     };
     let hasTaskSpinner = false;
     for (const node of listNodes(view, '[data-testid="status-loading-spinner"]')) {
-      if (isSubpane || (!isInsideNestedSubpane(view, node) && !embedded(node))) { hasTaskSpinner = true; break; }
+      if (!isInsideNestedSubpane(view, node) && !embedded(node)) { hasTaskSpinner = true; break; }
     }
     let hasToolCardShimmer = false, hasModelThinkingShimmer = false;
     for (const node of listNodes(view, '.animate-shimmer-text')) {
-      if (!isSubpane && (isInsideNestedSubpane(view, node) || embedded(node))) continue;
+      if (isInsideNestedSubpane(view, node) || embedded(node)) continue;
       const parentTestId = node.closest?.('[data-testid]')?.getAttribute?.('data-testid') || '';
       if (parentTestId === 'idle-status-text') continue;
       const text = (node.textContent || '').replace(/\s+/g, ' ').trim();
       if (parentTestId === 'agent-loading' || /^(?:Thinking\b|Thought\b|Compacting\b|思考|正在思考|思维|压缩)/i.test(text)) hasModelThinkingShimmer = true;
       else if (text) hasToolCardShimmer = true;
     }
+    if (hasWorkerLoader && (hasApprovalWait || hasEphemeralThinking || hasEphemeralToolRunning || hasModelThinkingShimmer))
+      hasForegroundTurn = true;
     const phase = !hasForegroundTurn ? 'idle'
       : (hasApprovalWait && !hasModelThinkingShimmer && !hasEphemeralThinking && !hasToolCardShimmer && !hasEphemeralToolRunning) ? 'idle'
       : (hasEphemeralToolRunning || hasToolCardShimmer || hasTaskSpinner) ? 'executing'
@@ -3623,7 +3704,7 @@ function compactUsd(usd) {
   function visibleCodexWorkComposer() {
     if (typeof document === 'undefined' || !document.querySelectorAll) return false;
     const nodes = [...document.querySelectorAll('[data-codex-composer="true"]')].filter(
-      el => !el.closest('[hidden], [aria-hidden="true"], [data-omnibox-hud]')
+      el => !el.closest('[hidden], [aria-hidden="true"], [data-gptbox-hud]')
     );
     const geometry = layoutAvailable(nodes);
     return nodes.some(el => {
@@ -3640,7 +3721,7 @@ function compactUsd(usd) {
 
   function composerRootAsksChat() {
     const roots = [...document.querySelectorAll('[data-codex-composer-root]')].filter(
-      el => !el.closest('[hidden], [aria-hidden="true"], [data-omnibox-hud]')
+      el => !el.closest('[hidden], [aria-hidden="true"], [data-gptbox-hud]')
     );
     const geometry = layoutAvailable(roots);
     return roots.some(root => {
@@ -3666,7 +3747,7 @@ function compactUsd(usd) {
     if (composerRootAsksChat()) return true;
     let namedMode = false;
     const controls = [...document.querySelectorAll('button[aria-label], [role="tab"]')].filter(
-      el => !el.closest('[hidden], [aria-hidden="true"], [data-omnibox-hud]')
+      el => !el.closest('[hidden], [aria-hidden="true"], [data-gptbox-hud]')
     );
     const ctrlGeometry = layoutAvailable(controls);
     for (const el of controls) {
@@ -3702,10 +3783,16 @@ function compactUsd(usd) {
     }
     if (document.hidden) return;
     const composers = findComposers(document, selectors);
+    const names = new Map();
+    for (const pane of document.querySelectorAll('[data-pane-id]')) {
+      const name = pane.getAttribute('data-pane-id');
+      names.set(name, (names.get(name) || 0) + 1);
+    }
     const seen = new Set(), slots = [];
     for (const el of composers) {
-      const conversationId = extractConversationId(el);
-      const slot = paneSlotId(el);
+      const separate = separatePane(el, composers);
+      const conversationId = extractConversationId(el, undefined, composers, separate);
+      const slot = paneSlotId(el, separate, names);
       if (seen.has(slot)) continue;
       seen.add(slot);
       let inst = instances.get(slot);
@@ -3724,8 +3811,9 @@ function compactUsd(usd) {
         if (becameNew && host !== 'cursor-grok') inst.paintNewChat();
       }
       inst.hostEl = el;
+      inst.separatePane = separate;
       const root = inst.activityRoot();
-      const live = probePaneActivity(root);
+      const live = probePaneActivity(root, inst.metrics);
       const model = readModelSignal(root);
       slots.push({
         paneSlotId: slot, conversationId, bindingId: inst.bindingId,
@@ -3766,7 +3854,7 @@ function compactUsd(usd) {
   function mutationDelay(records) {
     let delay = Infinity;
     const element = node => node?.nodeType === 1 ? node : node?.parentElement;
-    const owned = node => !!element(node)?.closest('[data-omnibox-hud]');
+    const owned = node => !!element(node)?.closest('[data-gptbox-hud]');
     const urgentSelector = [STREAMING_SELECTOR, selectors.modelTrigger, selectors.composer?.inputBox, selectors.composer?.surface].filter(Boolean).join(', ');
     const urgent = node => {
       const el = element(node);
@@ -3985,6 +4073,7 @@ function compactUsd(usd) {
   }
 
   const api = {
+    reportBindings() { lastReport = ''; sync(); },
     applyMetrics, clearMetrics, dispose, sync, healthCheck, acceptMetricsPacket, extractConversationId, isSettingsRoute, scheduleSync, setLanguage,
     format: { compactNumber, formatDuration, formatPercent, formatUsd, sessionText, tokenText, contextText },
     geometry: { resolveVisibleHorizontalBounds, computeUpwardPopoverPosition, applyPopoverGeometry },

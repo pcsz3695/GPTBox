@@ -11,7 +11,7 @@ import {
   type MaintenancePurgeResult,
   type MaintenanceScanResult,
   type MaintenanceUndoResult,
-  type OmniBoxStateSnapshot,
+  type GPTBoxStateSnapshot,
   type PricingSheet,
   type ProxyMode,
   type ProxyStatus,
@@ -22,7 +22,7 @@ import {
   type UsageEventsPage,
   type UsageLedgerRecord,
   type TrayUsageSummary,
-} from '@omnibox/shared';
+} from '@gptbox/shared';
 
 export interface LoopbackClientConfig {
   baseUrl: string;
@@ -138,8 +138,8 @@ export interface LedgerEventsQuery extends LedgerFilters {
 
 export type TrayLedgerSummaries = Partial<Record<HostId, LedgerSummaryResponse>>;
 
-export type CdpRuntimeStatusResponse = import('@omnibox/shared').CdpRuntimeStatus & {
-  cursorI18nState?: import('@omnibox/shared').CdpRuntimeStatus['antigravityI18nState'];
+export type CdpRuntimeStatusResponse = import('@gptbox/shared').CdpRuntimeStatus & {
+  cursorI18nState?: import('@gptbox/shared').CdpRuntimeStatus['antigravityI18nState'];
 };
 
 export interface WorkbenchSettings {
@@ -452,7 +452,7 @@ export function parseLedgerTableSummary(raw: unknown): LedgerTableSummary | null
   };
 }
 
-const SESSION_CONFIG_KEY = 'omnibox.workbench.loopbackConfig.v1';
+const SESSION_CONFIG_KEY = 'gptbox.workbench.loopbackConfig.v1';
 
 const DEFAULT_BASE = 'http://127.0.0.1:17321';
 const TOKEN_PATTERN = /^[0-9a-f]{64}$/;
@@ -483,9 +483,9 @@ export function resolveInitialLoopbackConfig(): LoopbackClientConfig {
   try { saved = JSON.parse(window.sessionStorage.getItem(SESSION_CONFIG_KEY) || '{}') ?? {}; }
   catch { /* Session storage is optional. */ }
   try {
-    const baseUrl = sanitizeLoopbackBaseUrl(queryBase ?? saved.baseUrl ?? import.meta.env?.VITE_OMNIBOX_API_BASE ?? DEFAULT_BASE);
+    const baseUrl = sanitizeLoopbackBaseUrl(queryBase ?? saved.baseUrl ?? import.meta.env?.VITE_GPTBOX_API_BASE ?? DEFAULT_BASE);
     const sameOrigin = !saved.baseUrl || baseUrl === sanitizeLoopbackBaseUrl(saved.baseUrl);
-    const devToken = import.meta.env?.DEV && !queryBase ? import.meta.env.VITE_OMNIBOX_ACCESS_TOKEN : '';
+    const devToken = import.meta.env?.DEV && !queryBase ? import.meta.env.VITE_GPTBOX_ACCESS_TOKEN : '';
     const token = queryToken ?? (sameOrigin && saved.baseUrl ? saved.accessToken : devToken) ?? '';
     const config = { baseUrl, accessToken: TOKEN_PATTERN.test(token) ? token : '' };
     return queryToken !== null || queryBase !== null ? saveSessionLoopbackConfig(config) : config;
@@ -507,9 +507,9 @@ export function saveSessionLoopbackConfig(config: LoopbackClientConfig): Loopbac
 }
 
 /**
- * 对接 @omnibox/shared 的 LOOPBACK_API_PATHS 与 X-OmniBox-Access 鉴权头
+ * 对接 @gptbox/shared 的 LOOPBACK_API_PATHS 与 X-GPTBox-Access 鉴权头
  */
-export class OmniBoxApiClient {
+export class GPTBoxApiClient {
   private config: LoopbackClientConfig;
 
   constructor(config: LoopbackClientConfig) {
@@ -549,7 +549,7 @@ export class OmniBoxApiClient {
       headers.set('Content-Type', 'application/json');
     }
     if (this.config.accessToken) {
-      headers.set('X-OmniBox-Access', this.config.accessToken);
+      headers.set('X-GPTBox-Access', this.config.accessToken);
     }
 
     try {
@@ -584,7 +584,7 @@ export class OmniBoxApiClient {
 
   async subscribe(signal: AbortSignal, onEvent: (name: string) => void): Promise<void> {
     const response = await fetch(this.config.baseUrl + LOOPBACK_API_PATHS.EVENTS, {
-      headers: { Accept: 'text/event-stream', 'X-OmniBox-Access': this.config.accessToken },
+      headers: { Accept: 'text/event-stream', 'X-GPTBox-Access': this.config.accessToken },
       redirect: 'error', credentials: 'omit', referrerPolicy: 'no-referrer', signal,
     });
     if (!response.ok || !response.body) throw new Error('无法订阅工作台更新');
@@ -608,13 +608,13 @@ export class OmniBoxApiClient {
   }
 
   /** GET /api/v1/state */
-  public async fetchState(): Promise<OmniBoxStateSnapshot> {
-    return this.requestJson<OmniBoxStateSnapshot>(LOOPBACK_API_PATHS.STATE);
+  public async fetchState(): Promise<GPTBoxStateSnapshot> {
+    return this.requestJson<GPTBoxStateSnapshot>(LOOPBACK_API_PATHS.STATE);
   }
 
   /** POST /api/v1/quotas/refresh */
-  public async refreshQuotas(host?: HostId): Promise<OmniBoxStateSnapshot | null> {
-    const res = await this.requestJson<OmniBoxStateSnapshot | { state?: OmniBoxStateSnapshot }>(
+  public async refreshQuotas(host?: HostId): Promise<GPTBoxStateSnapshot | null> {
+    const res = await this.requestJson<GPTBoxStateSnapshot | { state?: GPTBoxStateSnapshot }>(
       LOOPBACK_API_PATHS.QUOTAS_REFRESH,
       {
         method: 'POST',

@@ -15,9 +15,9 @@ function fixture(t, { markup = '<main data-thread-id="thread-1">' + work + '</ma
   const shells = [];
   const html = Object.getOwnPropertyDescriptor(w.ShadowRoot.prototype, 'innerHTML');
   Object.defineProperty(w.ShadowRoot.prototype, 'innerHTML', { ...html, set(value) { shells.push(value); html.set.call(this, value); } });
-  w.__OMNIBOX_HUD_BOOT__ = { host: 'codex', selectors, locale };
+  w.__GPTBOX_HUD_BOOT__ = { host: 'codex', selectors, locale };
   w.eval(source);
-  const api = w.__OMNIBOX_HUD_V1__;
+  const api = w.__GPTBOX_HUD_V1__;
   t.after(() => { api.dispose(); w.close(); });
   return { w, api, shells, inst: () => [...api.instances.values()][0], advance(ms) { now += ms; },
     apply(extra = {}) {
@@ -201,7 +201,7 @@ test('empty turn list ignores a stale query id', t => {
 test('two Work editors without form wrappers mount independently and survive a tab swap', t => {
   const editor = id => '<section data-thread-id="' + id + '"><div class="ProseMirror" contenteditable="true" aria-label="和 Codex 一起工作"></div></section>';
   const f = fixture(t, { markup: '<main>' + editor('left') + editor('right') + '</main>' });
-  const count = () => f.w.document.querySelectorAll('[data-omnibox-hud]').length;
+  const count = () => f.w.document.querySelectorAll('[data-gptbox-hud]').length;
   assert.equal(count(), 2);
   assert.deepEqual([...f.api.instances.values()].map(i => i.conversationId), ['left', 'right']);
   const left = f.w.document.querySelector('section');
@@ -225,7 +225,7 @@ test('bottom HUD follows its own pane, recovers after replacement and leaves no 
   main.getBoundingClientRect = () => rect(80, 0, 500, 768);
   editor.getBoundingClientRect = () => rect(90, 630, 450, 50);
   f.api.sync();
-  const spacer = main.querySelector('[data-omnibox-hud-spacer]');
+  const spacer = main.querySelector('[data-gptbox-hud-spacer]');
   assert.ok(spacer);
   assert.equal(inst.root.parentElement, document.body);
   assert.equal(inst.root.style.visibility, 'hidden');
@@ -241,16 +241,200 @@ test('bottom HUD follows its own pane, recovers after replacement and leaves no 
   inst.root.remove();
   f.api.healthCheck();
   assert.ok(spacer.isConnected && inst.root.isConnected);
-  assert.equal(document.querySelectorAll('[data-omnibox-hud-spacer]').length, 1);
+  assert.equal(document.querySelectorAll('[data-gptbox-hud-spacer]').length, 1);
   main.hidden = true;
   f.api.sync();
-  assert.equal(document.querySelectorAll('[data-omnibox-hud-spacer], [data-omnibox-hud]').length, 0);
+  assert.equal(document.querySelectorAll('[data-gptbox-hud-spacer], [data-gptbox-hud]').length, 0);
   main.hidden = false;
   f.api.sync();
-  assert.equal(document.querySelectorAll('[data-omnibox-hud-spacer]').length, 1);
+  assert.equal(document.querySelectorAll('[data-gptbox-hud-spacer]').length, 1);
   editor.getBoundingClientRect = () => rect(90, 180, 450, 50);
   f.api.sync();
-  assert.equal(document.querySelectorAll('[data-omnibox-hud-spacer]').length, 0);
+  assert.equal(document.querySelectorAll('[data-gptbox-hud-spacer]').length, 0);
   assert.ok(main.contains(f.inst().root));
   assert.equal(f.inst().root.style.width, '');
+});
+
+test('a split pane cannot borrow an adjacent id, URL, spinner, or subagent', t => {
+  const f = fixture(t, { url: 'app://-/thread/shell', markup:
+    '<main><div data-split-root="true"><div data-thread-id="left"><button data-testid="stop-button"></button>' +
+    '<div data-testid="subagent-card" data-subagent-id="child"><div data-testid="agent-loading"></div></div>' + work +
+    '</div><div>' + work + '</div></div></main>' });
+  const instances = [...f.api.instances.values()];
+  assert.deepEqual(instances.map(i => i.conversationId), ['left', '']);
+  const state = instances.map(i => f.api.probe.probePaneActivity(i.activityRoot()));
+  assert.deepEqual(state.map(s => [s.isStreaming, s.runningSubagentCount]), [[true, 1], [false, 0]]);
+  f.w.document.querySelector('[data-thread-id]').removeAttribute('data-thread-id');
+  f.api.sync();
+  assert.deepEqual(instances.map(i => i.conversationId), ['', '']);
+});
+
+test('nested panes and card links do not bind to each other or change the foreground', t => {
+  const f = fixture(t, { markup: '<main data-above-composer-conversation-id="local:parent">' +
+    '<article><h2>新对话</h2><button>停止</button></article>' +
+    '<button aria-label="打开子智能体 test" data-thread-id="child"><span data-testid="ephemeral-tool-status">等待审批</span></button>' +
+    work + '<section data-testid="subagent-tab-conversation">' + work + '</section></main>' });
+  const items = [...f.api.instances.values()];
+  assert.deepEqual(items.map(i => i.conversationId), ['parent', '']);
+  const main = f.w.document.querySelector('main');
+  const probe = () => f.api.probe.probePaneActivity(main);
+  assert.equal(probe().isStreaming, false);
+  main.insertAdjacentHTML('afterbegin', '<button data-testid="stop-button"></button>');
+  assert.equal(probe().waitingApproval, false);
+  assert.equal(probe().isStreaming, true);
+  main.removeAttribute('data-above-composer-conversation-id');
+  main.querySelector('[data-codex-composer-root]').insertAdjacentHTML('beforebegin',
+    '<div data-above-composer-conversation-id="local:right-parent"></div>');
+  f.api.sync();
+  assert.deepEqual(items.map(i => i.conversationId), ['right-parent', '']);
+});
+
+test('the fallback counts visible running worker ids once and ignores residual spinners', t => {
+  const spinner = '<i data-testid="status-loading-spinner"></i>';
+  const f = fixture(t, { markup: '<main><div aria-label="Open Subagent: test" data-thread-id="local:one">' + spinner + '</div>' +
+    '<div data-testid="subagent-card" data-subagent-id="one">' + spinner + '</div>' +
+    '<div aria-label="打开子代理 B" data-thread-id="two"><span data-agent-state-dot="waiting"></span>' + spinner + '</div>' +
+    '<div data-testid="subagent-card" data-subagent-id="done"><i data-testid="agent-status-done"></i>' + spinner + '</div>' +
+    '<div data-testid="subagent-card"><div hidden>' + spinner + '</div></div>' +
+    '<div hidden data-testid="subagent-card" data-subagent-id="hidden">' + spinner + '</div>' + work + '</main>' });
+  const probe = f.api.probe.probePaneActivity(f.inst().activityRoot());
+  assert.deepEqual([...probe.childConversationIds], ['one', 'two', 'done']);
+  assert.equal(probe.runningSubagentCount, 1);
+  assert.equal(probe.isStreaming, false);
+});
+
+test('Codex keeps running, waiting and total separate, and current context separate from prior peaks', t => {
+  const f = fixture(t);
+  const s = f.inst().shadow, text = sel => s.querySelector(sel).textContent;
+  const stages = [
+    { model: 'other', isActive: false, peakRatio: .93, turns: 3, compactions: 2 },
+    { model: 'active', isActive: true, peakRatio: .71, turns: 2, compactions: 1 },
+  ];
+  f.apply({ activeSubagents: 1, waitingSubagents: 1, subagentCount: 3, modelShortName: 'active', modelStages: stages,
+    contextFillRatio: 34958 / 258400, contextIsApproximate: false, contextUsedTokens: 34958, contextLimitTokens: 258400,
+    contextSegments: { sys: 0, tool: 0, msg: 0 }, peakContextTokens: 240312, activeModelPeakContextTokens: 183464,
+    compactionCount: 3, activeModelCompactionCount: 1 });
+  assert.equal(text('.hud-subagent-count'), '1');
+  assert.equal(text('#val-subagent-status'), '1 个运行中 · 1 个等待中 · 已调度 3 个');
+  assert.equal(text('#hud-txt-context'), '14%');
+  assert.equal(text('#pop-ctx-capacity'), '34,958 / 258,400');
+  assert.equal(text('#val-ctx-peak'), '183K / 240K tok');
+  assert.equal(text('#val-ctx-compactions'), '1 / 3 次');
+  assert.equal(text('.hud-compaction-badge'), '1');
+  assert.equal(s.querySelectorAll('.hud-stage-item').length, 1);
+  assert.match(text('.hud-stage-item'), /other.*峰值 93%/);
+  assert.doesNotMatch(text('.hud-stage-item'), /当前|active/);
+  assert.match(s.querySelector('#pop-ctx-track').style.backgroundImage, /gradient/);
+  f.apply({ activeSubagents: 0, subagentCount: 3, modelShortName: 'active', contextFillRatio: null,
+    contextSegments: { sys: 20, tool: 30, msg: 10 }, contextUsedTokens: null, contextLimitTokens: null });
+  assert.equal(s.querySelector('.hud-subagent-tag').hidden, true);
+  assert.equal(text('#val-subagent-status'), '0 个运行中 · 已调度 3 个');
+  assert.equal(text('#hud-txt-context'), '—');
+  assert.equal(s.querySelector('#seg-sys').style.width, '0%');
+  assert.equal(s.querySelector('#pop-ctx-track').style.backgroundImage, '');
+  assert.equal(s.querySelector('#pop-ctx-track').hasAttribute('aria-valuenow'), false);
+});
+
+test('navigation clears stale model, subagent, cached and accessibility readings before the next packet', t => {
+  const f = fixture(t);
+  f.apply({ availability: 'cached', updatedAtMs: 1710000000000, contextFillRatio: 0.5, contextUsedTokens: 50, contextLimitTokens: 100,
+    modelShortName: 'OLD', subagentCount: 3, compactionCount: 2, modelStages: [{ model: 'A', isActive: false }, { model: 'OLD', isActive: true }] });
+  const s = f.inst().shadow;
+  assert.match(s.querySelector('#pop-ctx-prefix').textContent, /缓存/);
+  assert.equal(s.querySelector('#row-ctx-model').hidden, true);
+  f.w.document.querySelector('main').setAttribute('data-thread-id', 'thread-2');
+  f.api.sync();
+  assert.equal(s.querySelector('#pop-ctx-prefix').textContent, '上下文');
+  assert.equal(s.querySelector('#row-ctx-model').hidden, false);
+  assert.equal(s.querySelector('.hud-container').dataset.availability, 'loading');
+  assert.equal(s.querySelectorAll('[data-exact-summary]').length, 0);
+  assert.equal(s.querySelector('.hud-compaction-badge').hasAttribute('aria-label'), false);
+  assert.equal(s.querySelector('#row-subagent-status').hidden, true);
+  f.apply({ availability: 'unavailable' });
+  assert.equal(s.querySelector('#pop-ctx-prefix').textContent, '上下文');
+});
+
+test('unmarked sibling editors and quoted thread links do not lend ids or activity', t => {
+  const f = fixture(t, { markup: '<main><section data-thread-id="left"><button data-testid="stop-button"></button>' + work +
+    '</section><section><article data-message-id="m"><a data-thread-id="quoted">link</a></article>' + work + '</section></main>' });
+  const read = () => [...f.api.instances.values()].map(i => [i.conversationId, f.api.probe.probePaneActivity(i.activityRoot()).isStreaming]);
+  assert.deepEqual(read(), [['left', true], ['', false]]);
+  f.w.document.querySelectorAll('section')[1].setAttribute('data-thread-id', 'right');
+  f.api.sync();
+  assert.deepEqual(read(), [['left', true], ['right', false]]);
+  const single = fixture(t, { markup: '<main><article><a aria-current="page" data-thread-id="quoted">quoted</a></article>' + work + '</main>' });
+  assert.equal(single.inst().conversationId, '');
+});
+
+test('a stale grandchild spinner is not foreground work in a child pane', t => {
+  const f = fixture(t, { markup: '<main><section data-testid="subagent-tab-conversation" data-thread-id="child">' +
+    '<section data-testid="subagent-card" data-state="done"><i data-testid="agent-loading"></i></section>' +
+    work + '</section></main>' });
+  const state = f.api.probe.probePaneActivity(f.inst().activityRoot());
+  assert.equal(state.isStreaming, false);
+  assert.equal(state.runningSubagentCount, 0);
+});
+
+test('a completed worker ignores a leftover loader but a fresh turn still streams', t => {
+  const f = fixture(t, { markup: '<main><section data-testid="subagent-tab-conversation" data-thread-id="child">' +
+    '<span data-testid="idle-status-text">Completed</span><i data-testid="agent-loading"></i>' +
+    work + '</section></main>' });
+  const child = f.inst().activityRoot();
+  const phase = () => f.api.probe.probePaneActivity(child).activityPhase;
+  assert.equal(phase(), 'idle');
+  f.apply({ sessionRole: 'subagent', paneKind: 'subagent', activity: 'idle' });
+  assert.equal(f.inst().shadow.querySelector('.hud-status-dot').className, 'hud-status-dot');
+  const loader = child.querySelector('[data-testid="agent-loading"]');
+  loader.setAttribute('data-is-streaming', 'true');
+  assert.equal(phase(), 'generating');
+  loader.removeAttribute('data-is-streaming');
+  child.insertAdjacentHTML('beforeend', '<button data-testid="input-cancel-button"></button>');
+  assert.equal(phase(), 'generating');
+  child.querySelector('button').remove();
+  assert.equal(phase(), 'idle');
+  child.querySelector('[data-testid="idle-status-text"]').hidden = true;
+  assert.equal(phase(), 'idle', 'a bare loader cannot restart a completed worker');
+  loader.innerHTML = '<span class="animate-shimmer-text">Thinking</span>';
+  assert.equal(phase(), 'generating');
+});
+
+test('a nested completion notice cannot suppress the worker’s own loader', t => {
+  const f = fixture(t, { markup: '<main><section data-testid="subagent-tab-conversation" data-thread-id="child">' +
+    '<div data-testid="subagent-card"><span data-testid="idle-status-text">Completed</span></div>' +
+    '<div data-testid="subagent-tab-conversation"><span data-testid="idle-status-text">已完成</span></div>' +
+    '<i data-testid="agent-loading"><span class="animate-shimmer-text">Thinking</span></i>' + work + '</section></main>' });
+  assert.equal(f.api.probe.probePaneActivity(f.inst().activityRoot()).activityPhase, 'generating');
+});
+
+test('duplicated pane labels identify separate independent editors', t => {
+  const f = fixture(t, { markup: '<main>' + ['one', 'two'].map(id =>
+    '<section data-pane-id="group" data-thread-id="' + id + '">' + work + '</section>').join('') + '</main>' });
+  const slots = () => [...f.api.instances.values()].map(i => [i.conversationId, i.slotId]);
+  const before = slots();
+  assert.deepEqual(before.map(([id]) => id), ['one', 'two']);
+  assert.notEqual(before[0][1], before[1][1]);
+  f.api.sync();
+  assert.deepEqual(slots(), before);
+});
+
+test('a nested empty list or sibling stop button cannot blank or start the parent', t => {
+  const f = fixture(t, { url: 'app://-/index.html?threadId=parent', markup:
+    '<main data-thread-id="parent"><section data-testid="subagent-tab-conversation"><ol data-testid="conversation-turn-list"></ol>' +
+    work + '</section><div data-pane-id="child"><button data-testid="stop-button"></button></div>' +
+    '<div data-testid="conversation-turn-list"><article>text</article></div>' + work + '</main>' });
+  const instances = [...f.api.instances.values()];
+  assert.deepEqual(instances.map(i => i.conversationId), ['', 'parent']);
+  assert.equal(f.api.probe.probePaneActivity(instances[1].activityRoot()).isStreaming, false);
+});
+
+test('a worker waiting for peers does not present itself as executing a tool', t => {
+  const f = fixture(t);
+  const data = { sessionRole: 'subagent', paneKind: 'main', activity: 'running', domIsStreaming: false };
+  const s = f.inst().shadow;
+  f.apply({ ...data, waitingForAgent: true });
+  assert.ok(s.querySelector('.hud-status-dot.waiting'));
+  assert.equal(s.querySelector('#hud-session-status-note').textContent, '正在等待其他智能体');
+  f.apply({ ...data, waitingForAgent: false });
+  assert.ok(s.querySelector('.hud-status-dot.executing'));
+  assert.ok(s.querySelector('#hud-session-status-note').hidden);
 });

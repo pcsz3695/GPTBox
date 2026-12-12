@@ -11,7 +11,7 @@ const legacy = (total, last, sec) => row('event_msg', { type: 'token_count', inf
 const ctx = id => row('turn_context', { model: 'gpt-5', turn_id: id });
 const meta = id => row('session_meta', { id });
 test('copied fork prefix, compaction, subagent and modern dual telemetry bill exactly their real increments', async (t) => {
-  const root = await mkdtemp(join(tmpdir(), 'omnibox-ledger-'));
+  const root = await mkdtemp(join(tmpdir(), 'gptbox-ledger-'));
   t.after(() => rm(root, { recursive: true, force: true }));
   const dir = join(root, 'sessions');
   await mkdir(dir);
@@ -42,7 +42,7 @@ test('copied fork prefix, compaction, subagent and modern dual telemetry bill ex
   assert.deepEqual([total.uncachedInput, total.cacheRead, total.output], [176, 34, 34]);
 });
 test('WAL single writer, private files, independent homes and durable drafts', async (t) => {
-  const tmp = await realpath(await mkdtemp(join(tmpdir(), 'omnibox-store-')));
+  const tmp = await realpath(await mkdtemp(join(tmpdir(), 'gptbox-store-')));
   t.after(() => rm(tmp, { recursive: true, force: true }));
   const dir = join(tmp, 'data');
   let db = new StorageEngine(dir);
@@ -70,7 +70,7 @@ test('WAL single writer, private files, independent homes and durable drafts', a
   db.close();
 });
 test('a storage override inside a configured host home is rejected before creating any file', async t => {
-  const root = await realpath(await mkdtemp(join(tmpdir(), 'omnibox-storage-guard-')));
+  const root = await realpath(await mkdtemp(join(tmpdir(), 'gptbox-storage-guard-')));
   const previous = process.env.CODEX_HOME;
   t.after(async () => {
     if (previous === undefined) delete process.env.CODEX_HOME; else process.env.CODEX_HOME = previous;
@@ -102,7 +102,7 @@ test('workbench excerpts resolve to exact native code points, preserve authored 
 });
 
 test('a late response ID promotes its already committed legacy charge, including after restart of the scanner',async t=>{
-  const root=await mkdtemp(join(tmpdir(),'omnibox-late-'));t.after(()=>rm(root,{recursive:true,force:true}));
+  const root=await mkdtemp(join(tmpdir(),'gptbox-late-'));t.after(()=>rm(root,{recursive:true,force:true}));
   await mkdir(join(root,'sessions'));const file=join(root,'sessions','x.jsonl');
   const a=tokens(50,10,8),db=new StorageEngine(':memory:');t.after(()=>db.close());
   await writeFile(file,[meta('one'),ctx('turn'),legacy(a,a,1),''].join('\n'));

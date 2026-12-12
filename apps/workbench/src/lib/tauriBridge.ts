@@ -1,4 +1,4 @@
-import type { HostId } from '@omnibox/shared';
+import type { HostId } from '@gptbox/shared';
 
 export interface TauriLoopbackConnectionInfo {
   baseUrl: string;

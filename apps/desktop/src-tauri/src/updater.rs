@@ -247,7 +247,7 @@ pub fn offline(current: &str) -> UpdateCheckResult {
 
 #[tauri::command]
 pub fn get_app_metadata(app: tauri::AppHandle) -> Result<AppMetadata, String> {
-    let data_dir = paths::ensure_omnibox_private_data_dir()?;
+    let data_dir = paths::ensure_gptbox_private_data_dir()?;
     Ok(AppMetadata {
         name: "GPTBox".to_string(),
         version: app.package_info().version.to_string(),
@@ -368,7 +368,7 @@ pub fn file_manager_command(path: &std::path::Path) -> (&'static str, Vec<String
 }
 
 fn open_data_dir_blocking() -> Result<(), String> {
-    let dir = paths::ensure_omnibox_private_data_dir()?;
+    let dir = paths::ensure_gptbox_private_data_dir()?;
     let (program, args) = file_manager_command(&dir);
     let output = output_before(
         Command::new(program).args(&args),
@@ -404,9 +404,7 @@ fn perform_update_check(current: &str) -> UpdateCheckResult {
 }
 
 fn configured_feed_url() -> Result<String, String> {
-    let configured = env::var("GPTBOX_UPDATE_FEED_URL")
-        .ok()
-        .or_else(|| env::var("OMNIBOX_UPDATE_FEED_URL").ok());
+    let configured = crate::system::app_var("UPDATE_FEED_URL").ok();
     let url = configured
         .as_deref()
         .map(str::trim)
@@ -638,9 +636,9 @@ mod tests {
 
     #[test]
     fn finder_command_and_external_url_whitelist_reject_google_oauth_and_gemini() {
-        let (program, args) = file_manager_command(std::path::Path::new("/tmp/omnibox-data"));
+        let (program, args) = file_manager_command(std::path::Path::new("/tmp/gptbox-data"));
         assert!(program.contains("open") || program == "explorer" || program == "xdg-open");
-        assert_eq!(args, vec!["/tmp/omnibox-data".to_string()]);
+        assert_eq!(args, vec!["/tmp/gptbox-data".to_string()]);
 
         assert!(is_allowed_external_url(
             "https://github.com/pcsz3695/GPTBox/releases"

@@ -47,6 +47,31 @@ test('speed median uses positive samples and averages the two middle rows', t =>
   assert.equal(db.ledgerSummary().medianTps, 25);
 });
 
+test('paired text speed fills missing measurements once and never reweights them by billed output', t => {
+  const db = new StorageEngine(':memory:'); t.after(() => db.close());
+  const a = usage('response:a', { tokensPerSecond: null });
+  const b = usage('response:b', { tokensPerSecond: 5 });
+  db.addUsage(a);
+  db.addUsage(b);
+  const timed = { ...a, tokensPerSecond: 100, speedOutputTokens: 10, estimatedUsd: 99 };
+  for (const change of [{ turnId: 'other' }, { conversationId: 'unknown' }, { speedOutputTokens: 60 },
+    { tokens: { ...a.tokens, output: 700 } }, { tokensPerSecond: 101 }]) {
+    db.addUsage({ ...timed, ...change });
+    assert.equal(db.ledgerSummary().tpsSamples, 1);
+  }
+  assert.equal(db.addUsage(timed), 0);
+  const revision = db.ledgerRevision();
+  db.addUsage({ ...timed, tokensPerSecond: 80 });
+  assert.equal(db.ledgerRevision(), revision);
+  const summary = db.ledgerSummary();
+  assert.equal(summary.records, 2);
+  assert.equal(summary.output, 100);
+  assert.equal(summary.estimatedUsd, .5);
+  assert.equal(summary.tpsSamples, 2);
+  assert.equal(summary.weightedAvgTps, 5.9); // (10 + 50) / (0.1 + 10)
+  assert.deepEqual(db.ledgerRecords().find(x => x.id === a.id), { ...a, tokensPerSecond: 100, speedOutputTokens: 10 });
+});
+
 test('quota fallback expires at six hours or a passed reset without extending capture time', t => {
   const db = new StorageEngine(':memory:'); t.after(() => db.close());
   const now = Date.now(), fresh = { host: 'codex', accountScopeId: 'one', status: 'ok', fetchedAtIso: new Date(now - 1000).toISOString(), windows: [] };
@@ -111,7 +136,7 @@ test('rollback preserves the triggering exception even if SQLite already rolled 
 });
 
 test('existing unusable FTS table falls back and private directory permissions self-heal in fixtures', async t => {
-  const dir = await mkdtemp(join(tmpdir(), 'omnibox-storage-final-'));
+  const dir = await mkdtemp(join(tmpdir(), 'gptbox-storage-final-'));
   t.after(() => rm(dir, { recursive: true, force: true }));
   let db = new StorageEngine(dir); db.close();
   const sqlite = new DatabaseSync(join(dir, 'omnibox.sqlite'));
@@ -124,7 +149,7 @@ test('existing unusable FTS table falls back and private directory permissions s
   const alias = join(dir, 'alias'); await symlink(dir, alias);
   assert.throws(() => new StorageEngine(alias), /Unsafe storage path/);
   if (process.platform === 'darwin') {
-    const root = await mkdtemp('/tmp/omnibox-system-alias-'); t.after(() => rm(root, { recursive: true, force: true }));
+    const root = await mkdtemp('/tmp/gptbox-system-alias-'); t.after(() => rm(root, { recursive: true, force: true }));
     await mkdir(join(root, 'data'));
     const system = new StorageEngine(join(root, 'data')); system.close();
   }
@@ -171,7 +196,7 @@ test('parser purge, identities, checkpoints and replacement rows roll back toget
 });
 
 test('startup removes old-parser rows from missing files and replays unchanged Codex sessions', async t => {
-  const root = await mkdtemp(join(tmpdir(), 'omnibox-parser-rebuild-'));
+  const root = await mkdtemp(join(tmpdir(), 'gptbox-parser-rebuild-'));
   t.after(() => rm(root, { recursive: true, force: true }));
   const native = join(root, 'native'), data = join(root, 'data');
   await mkdir(join(native, 'sessions'), { recursive: true });

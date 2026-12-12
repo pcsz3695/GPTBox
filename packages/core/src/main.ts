@@ -8,7 +8,7 @@ import { LoopbackServer } from './server.ts';
 
 const platformDir = process.platform === 'darwin' ? join(homedir(), 'Library', 'Application Support', 'dev.omnibox.desktop')
   : process.platform === 'win32' ? join(process.env.LOCALAPPDATA || join(homedir(), 'AppData', 'Local'), 'OmniBox') : join(homedir(), '.local', 'share', 'omnibox');
-const store = new StorageEngine(process.env.OMNIBOX_DATA_DIR || platformDir);
+const store = new StorageEngine((process.env.GPTBOX_DATA_DIR ?? process.env.OMNIBOX_DATA_DIR) || platformDir);
 const stdio = process.argv.includes('--bootstrap-stdio');
 let server: LoopbackServer | undefined;
 let closing: Promise<void> | undefined;
@@ -33,11 +33,11 @@ process.once('SIGINT', requestShutdown);
 try {
   const codex = new CodexAdapter();
   const readers = { codex: (id: string, slot: string) => codex.hudMetrics(id, slot, store) };
-  const runtime = process.env.OMNIBOX_BYPASS_ONLY === '1' ? undefined : new CdpOrchestrator(readers);
-  server = new LoopbackServer(store, { runtime, readPower: readPowerActivity, accessToken: process.env.OMNIBOX_ACCESS_TOKEN,
+  const runtime = (process.env.GPTBOX_BYPASS_ONLY ?? process.env.OMNIBOX_BYPASS_ONLY) === '1' ? undefined : new CdpOrchestrator(readers);
+  server = new LoopbackServer(store, { runtime, readPower: readPowerActivity, accessToken: (process.env.GPTBOX_ACCESS_TOKEN ?? process.env.OMNIBOX_ACCESS_TOKEN),
     development: import.meta.url.endsWith('.ts') && process.env.NODE_ENV === 'development',
     adapters: [codex] });
-  const port = Number(process.env.OMNIBOX_PORT || 0);
+  const port = Number((process.env.GPTBOX_PORT ?? process.env.OMNIBOX_PORT) || 0);
   const info = await server.start(port).catch(error => {
     if (port && error.code === 'EADDRINUSE') return server!.start(0);
     throw error;

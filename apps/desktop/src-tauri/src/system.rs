@@ -101,3 +101,16 @@ mod tests {
         assert!(start.elapsed() < Duration::from_secs(1));
     }
 }
+
+/// Prefer current settings while accepting overrides from older installations.
+pub fn app_var(key: &str) -> Result<String, std::env::VarError> {
+    match std::env::var(format!("GPTBOX_{key}")) {
+        Err(std::env::VarError::NotPresent) => std::env::var(format!("OMNIBOX_{key}")),
+        value => value,
+    }
+}
+
+pub fn app_var_os(key: &str) -> Option<std::ffi::OsString> {
+    std::env::var_os(format!("GPTBOX_{key}"))
+        .or_else(|| std::env::var_os(format!("OMNIBOX_{key}")))
+}

@@ -28,7 +28,7 @@ async function fixture(t) {
   });
   const { port, token } = await server.start();
   const call = (path, data) => fetch('http://127.0.0.1:' + port + path, {
-    method: data ? 'POST' : 'GET', headers: { 'x-omnibox-access': token, 'content-type': 'application/json' },
+    method: data ? 'POST' : 'GET', headers: { 'x-gptbox-access': token, 'content-type': 'application/json' },
     body: JSON.stringify(data),
   });
   return { store, call, home, adapter };

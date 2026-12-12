@@ -196,7 +196,7 @@ describe('proxy transport', { concurrency: 1 }, () => {
   });
 
   test('opens an HTTPS CONNECT tunnel', async () => {
-    const dir = await mkdtemp(join(tmpdir(), 'omnibox-proxy-'));
+    const dir = await mkdtemp(join(tmpdir(), 'gptbox-proxy-'));
     const key = join(dir, 'key.pem');
     const cert = join(dir, 'cert.pem');
     const generated = spawnSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-keyout', key, '-out', cert, '-days', '1', '-nodes', '-subj', '/CN=proxy-test.local', '-addext', 'subjectAltName=DNS:proxy-test.local'], { encoding: 'utf8' });
@@ -249,7 +249,7 @@ describe('proxy transport', { concurrency: 1 }, () => {
     const server = new LoopbackServer(store);
     const { port, token } = await server.start();
     const call = (path, method = 'GET', data) => fetch(`http://127.0.0.1:${port}${path}`, {
-      method, headers: { 'x-omnibox-access': token, 'content-type': 'application/json' }, body: data === undefined ? undefined : JSON.stringify(data),
+      method, headers: { 'x-gptbox-access': token, 'content-type': 'application/json' }, body: data === undefined ? undefined : JSON.stringify(data),
     });
     try {
       const initial = await (await call(P.PROXY)).json();

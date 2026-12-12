@@ -1,13 +1,13 @@
 import type {
-  OmniBoxStateSnapshot,
+  GPTBoxStateSnapshot,
   UsageLedgerRecord,
-} from '@omnibox/shared';
+} from '@gptbox/shared';
 
 /**
  * 生产态禁止用示例数字回填界面。
- * 后端未连接或局部接口失败时只展示空态，绝不出现 dev@omnibox.local / 74% 一类假数据。
+ * 后端未连接或局部接口失败时只展示空态，不使用虚构的账号和配额。
  */
-export const EMPTY_STATE_SNAPSHOT: OmniBoxStateSnapshot = {
+export const EMPTY_STATE_SNAPSHOT: GPTBoxStateSnapshot = {
   version: '0.1.0',
   refreshMode: 'adaptive',
   privacyMasked: false,

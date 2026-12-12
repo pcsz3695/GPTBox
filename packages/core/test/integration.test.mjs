@@ -71,7 +71,7 @@ test('GPTBox Codex collection, real HUD scripts, SSE, settings and paginated led
   const { port, token } = await server.start();
   const request = (path, body) => fetch(`http://127.0.0.1:${port}${path}`, {
     method: body === undefined ? 'GET' : 'POST', signal: abort.signal,
-    headers: { 'x-omnibox-access': token, 'content-type': 'application/json' },
+    headers: { 'x-gptbox-access': token, 'content-type': 'application/json' },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
   const call = async (path, body) => { const response = await request(path, body); assert.equal(response.status, 200); return response.json(); };
@@ -95,17 +95,17 @@ test('GPTBox Codex collection, real HUD scripts, SSE, settings and paginated led
   const status = await call(P.CDP_STATUS);
   assert.deepEqual(status.hudMetrics.map(metric => metric.host), ['codex']);
   assert.equal(status.hudMetrics[0].totalTokens, 25);
-  const shadow = page.dom.window.document.querySelector('[data-omnibox-hud]').shadowRoot;
+  const shadow = page.dom.window.document.querySelector('[data-gptbox-hud]').shadowRoot;
   assert.deepEqual([...shadow.querySelectorAll('[role="toolbar"] button.capsule')].map(button => button.dataset.capsuleId), ['session', 'tokens', 'context']);
   assert.equal(shadow.querySelectorAll('.hud-popover[role="dialog"]').length, 3);
   assert.equal(shadow.querySelector('.hud-tok-total').textContent, '25 tok');
-  assert.equal(page.dom.window.__OMNIBOX_I18N_V1__, undefined);
-  assert.ok(!page.bindings.includes('__omniboxI18nChanged'));
+  assert.equal(page.dom.window.__GPTBOX_I18N_V1__, undefined);
+  assert.ok(!page.bindings.includes('__gptboxI18nChanged'));
   await call(P.SETTINGS, { hudEnabled: false });
-  assert.equal(page.dom.window.document.querySelector('[data-omnibox-hud]'), null);
+  assert.equal(page.dom.window.document.querySelector('[data-gptbox-hud]'), null);
   assert.equal((await call(P.CDP_STATUS)).hudEnabled, false);
   await call(P.SETTINGS, { hudEnabled: true });
-  assert.ok(page.dom.window.document.querySelector('[data-omnibox-hud]'));
+  assert.ok(page.dom.window.document.querySelector('[data-gptbox-hud]'));
   const record = ledger.records[0];
   db.transaction(() => { for (let i = 0; i < 2001; i++) db.addUsage({ ...record, id: 'page-' + i }); });
   const first = await call(P.LEDGER_SUMMARY), second = await call(P.LEDGER_SUMMARY + '?offset=2000');

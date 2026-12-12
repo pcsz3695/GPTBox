@@ -20,7 +20,7 @@ const recall = (text) => ({
 });
 
 test('price locks survive a no-op ledger reset and leave with the scope when the parser changes', async (t) => {
-  const dir = await mkdtemp(join(tmpdir(), 'omnibox-p01-locks-'));
+  const dir = await mkdtemp(join(tmpdir(), 'gptbox-p01-locks-'));
   t.after(() => rm(dir, { recursive: true, force: true }));
   const hash = ledgerParserHash('codex');
   const scope = 'acct';
@@ -110,7 +110,7 @@ test('only an explicit cancellation starts the six-hour credential cooldown', as
 });
 
 test('an unusable recall index drops its triggers so history writes still succeed', async (t) => {
-  const dir = await mkdtemp(join(tmpdir(), 'omnibox-p01-fts-'));
+  const dir = await mkdtemp(join(tmpdir(), 'gptbox-p01-fts-'));
   t.after(() => rm(dir, { recursive: true, force: true }));
   let store = new StorageEngine(dir);
   store.close();

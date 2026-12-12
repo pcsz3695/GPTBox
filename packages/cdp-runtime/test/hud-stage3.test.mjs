@@ -15,9 +15,9 @@ function fixture(url = 'https://chatgpt.com/c/thread-1') {
   w.clearTimeout = id => timeouts.delete(id);
   w.setInterval = (fn, ms) => { const id = ++next; intervals.set(id, { fn, ms }); return id; };
   w.clearInterval = id => intervals.delete(id);
-  w.__OMNIBOX_HUD_BOOT__ = { host: 'codex', selectors };
+  w.__GPTBOX_HUD_BOOT__ = { host: 'codex', selectors };
   w.eval(source);
-  const api = w.__OMNIBOX_HUD_V1__, inst = [...api.instances.values()][0];
+  const api = w.__GPTBOX_HUD_V1__, inst = [...api.instances.values()][0];
   const f = { w, api, inst, timeouts, intervals,
     advance(ms) { now += ms; for (const [id, t] of [...timeouts]) if (t.at <= now) { timeouts.delete(id); t.fn(); } },
     apply(extra = {}) { return api.applyMetrics({ host: 'codex', paneSlotId: inst.slotId, conversationId: 'thread-1', sessionRevision: 1, metricsSequence: ++seq, activity: 'idle', turnCount: 1, currentTurnDurationSec: 0, ...extra }); },
@@ -103,12 +103,78 @@ it('leaves approval and a non-streaming main pane idle, including subagent-only 
   } finally { f.close(); }
 });
 
+it('leaves missing rates blank during generation, tool calls and agent waits', () => {
+  const f = fixture();
+  try {
+    for (const extra of [
+      { activity: 'streaming', domIsStreaming: true },
+      { activity: 'running', activeToolStepCount: 1 },
+      { activity: 'running', waitingForAgent: true },
+      { activity: 'idle', activeSubagents: 2 },
+      { activity: 'waiting_approval' },
+      { availability: 'cached' },
+      { tokensPerSecond: NaN, averageTps: -1, latestTps: Infinity },
+    ]) {
+      f.apply({ currentTurnDurationSec: 90, ...extra });
+      assert.equal(f.text('.hud-speed'), ' · —');
+      assert.equal(f.text('#val-tps'), '—');
+      assert.equal(f.text('#val-tps-latest'), '—');
+      assert.match(f.inst.popovers.session.dataset.exactSummary, /tps=—;/);
+      assert.match(f.inst.buttons.session.getAttribute('aria-label'), / · —/);
+    }
+    f.api.setLanguage('en-US');
+    f.apply({ activity: 'streaming', latestTps: 23.5 });
+    assert.equal(f.text('.hud-speed'), ' · —');
+    assert.equal(f.text('#val-tps-latest'), '23.5 tok/s');
+    assert.doesNotMatch(f.inst.buttons.session.getAttribute('aria-label'), /Measuring|Calculating/);
+    assert.match(f.inst.shadow.querySelector('#val-tps').title, /no timed output/i);
+  } finally { f.close(); }
+});
+
+it('uses measured turn rates consistently across the bar, details, accessibility and clock ticks', () => {
+  const f = fixture();
+  try {
+    const speed = f.inst.shadow.querySelector('#val-tps');
+    const latest = f.inst.shadow.querySelector('#val-tps-latest');
+    const label = () => f.inst.buttons.session.getAttribute('aria-label');
+    f.apply({ activity: 'streaming', domIsStreaming: true, speedSource: 'message',
+      tokensPerSecond: 12.3456, averageTps: 91, latestTps: 0.004 });
+    assert.equal(f.text('.hud-speed'), ' · 12.35 tok/s');
+    assert.equal(speed.textContent, '12.35 tok/s');
+    assert.equal(latest.textContent, '<0.01 tok/s');
+    assert.match(speed.title, /正文.*不含工具等待/);
+    assert.equal(speed.title, speed.getAttribute('aria-description'));
+    assert.match(latest.title, /最近.*正文/);
+    assert.match(label(), /12\.35\/秒/);
+    f.advance(1000);
+    f.inst.tickTurnClock();
+    assert.match(label(), /12\.35\/秒/);
+    assert.match(f.inst.popovers.session.dataset.exactSummary, /tps=12\.3456; latestTps=0\.004;/);
+    f.api.setLanguage('en-US');
+    assert.match(label(), /12\.35\/s/);
+    assert.match(speed.title, /reply text/i);
+    f.apply({ speedSource: 'stream', tokensPerSecond: 136.456, latestTps: 96.4 });
+    assert.equal(f.text('.hud-speed'), ' · 136.46 tok/s');
+    assert.match(speed.title, /streaming/i);
+    assert.match(latest.title, /streaming/i);
+    f.apply({ activity: 'running', detail: { averageTps: 7.036, latestTps: 4 } });
+    assert.equal(f.text('.hud-speed'), ' · 7.04 tok/s');
+    assert.equal(speed.textContent, '7.04 tok/s');
+    assert.equal(latest.textContent, '4 tok/s');
+    assert.match(label(), /7\.04\/s/);
+    assert.match(f.inst.popovers.session.dataset.exactSummary, /tps=7\.036;/);
+    f.apply({ availability: 'loading' });
+    assert.equal(speed.title, '');
+    assert.equal(latest.hasAttribute('aria-description'), false);
+  } finally { f.close(); }
+});
+
 it('samples three monotonic clocks at 250ms, repaints only changed whole seconds and freezes inactive phases', () => {
   const f = fixture();
   try {
     f.apply({ activity: 'streaming', domIsStreaming: true, currentTurnDurationSec: 12, detail: { modelDurationSec: 9, toolDurationSec: 3 } });
     assert.equal(f.intervals.get(f.inst.turnClockTimer).ms, 250);
-    assert.equal(f.text('.hud-speed'), ' · 计算中…');
+    assert.equal(f.text('.hud-speed'), ' · —');
     const observer = new f.w.MutationObserver(() => {});
     observer.observe(f.inst.shadow, { subtree: true, attributes: true, childList: true, characterData: true });
     f.advance(250); assert.equal(f.inst.tickTurnClock(), false);

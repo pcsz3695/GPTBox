@@ -18,7 +18,7 @@ async function fixture(t, options = {}) {
   t.after(async () => { await server.close(); store.close(); });
   const { port, token } = await server.start();
   const base = 'http://127.0.0.1:' + port;
-  const headers = { 'x-omnibox-access': token, 'content-type': 'application/json' };
+  const headers = { 'x-gptbox-access': token, 'content-type': 'application/json' };
   const get = (path, extra = {}) => fetch(base + '/api/v1/' + path, { headers, ...extra });
   return { server, store, port, headers, get };
 }
@@ -134,7 +134,7 @@ test('SSE caps connections, releases disconnected clients, and evicts stalled wr
 });
 
 test('home identity resolves symlinks and detects case-insensitive volumes through numeric ancestors', async t => {
-  const dir = await realpath(await mkdtemp(join(tmpdir(), 'OmniBoxIdentity-')));
+  const dir = await realpath(await mkdtemp(join(tmpdir(), 'GPTBoxIdentity-')));
   t.after(() => rm(dir, { recursive: true, force: true }));
   const actual = join(dir, '用户', '123');
   await mkdir(actual, { recursive: true });

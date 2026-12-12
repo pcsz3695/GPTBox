@@ -3,21 +3,21 @@ import type {
   HostCapability,
   HostConnectionState,
   HostId,
-  OmniBoxStateSnapshot,
+  GPTBoxStateSnapshot,
   ProxyMode,
   RefreshMode,
   UsageLedgerRecord,
-} from '@omnibox/shared';
+} from '@gptbox/shared';
 import {
   DEFAULT_INTERFACE_SETTINGS,
-  OmniBoxApiClient,
+  GPTBoxApiClient,
   resolveInitialLoopbackConfig,
   type InterfaceSettingKey,
   type LedgerEventsQuery,
   type LedgerTableSummary,
   type TrayLedgerSummaries,
   type WorkbenchSettings,
-} from './api/omniboxClient';
+} from './api/gptboxClient';
 import {
   QuotaLedgerView,
   type CustomDateRange,
@@ -91,7 +91,7 @@ function readFocusSection(): LedgerFocusSection | null {
   const fromUrl = new URLSearchParams(window.location.search).get('section');
   const stored = (() => {
     try {
-      return window.localStorage.getItem('omnibox.workbenchSection');
+      return window.localStorage.getItem('gptbox.workbenchSection') ?? window.localStorage.getItem('omnibox.workbenchSection');
     } catch {
       return null;
     }
@@ -174,7 +174,7 @@ function restartProgress(host: HostId, phase: string, message: string): HostRest
 
 export const App: React.FC = () => {
   const { isTraySurface, initialTrayTab } = useMemo(parseSurfaceMode, []);
-  const [client] = useState(() => new OmniBoxApiClient(resolveInitialLoopbackConfig()));
+  const [client] = useState(() => new GPTBoxApiClient(resolveInitialLoopbackConfig()));
   const [pricingOpen, setPricingOpen] = useState(false);
   const loadProxy = useCallback(() => client.fetchProxy(), [client]);
   const saveProxy = useCallback((body: { mode: ProxyMode; manualUrl?: string }) => client.saveProxy(body), [client]);
@@ -245,7 +245,7 @@ export const App: React.FC = () => {
   const [authTokenInput, setAuthTokenInput] = useState(() => client.getConfig().accessToken);
   const [authError, setAuthError] = useState('');
 
-  const [stateSnapshot, setStateSnapshot] = useState<OmniBoxStateSnapshot>(EMPTY_STATE_SNAPSHOT);
+  const [stateSnapshot, setStateSnapshot] = useState<GPTBoxStateSnapshot>(EMPTY_STATE_SNAPSHOT);
   const [ledgerRecords, setLedgerRecords] = useState<UsageLedgerRecord[]>(EMPTY_LEDGER_RECORDS);
   const [trayLedgerSummaries, setTrayLedgerSummaries] = useState<TrayLedgerSummaries | null>(null);
   const [trayLedgerStatus, setTrayLedgerStatus] = useState<TrayLedgerStatus>('loading');
@@ -254,7 +254,7 @@ export const App: React.FC = () => {
   const hadLiveData = useRef(false);
   const hasTrayDataRef = useRef(false);
   const ledgerCacheRef = useRef(
-    new Map<string, Awaited<ReturnType<OmniBoxApiClient['fetchLedgerSummary']>>>(),
+    new Map<string, Awaited<ReturnType<GPTBoxApiClient['fetchLedgerSummary']>>>(),
   );
   const contentRef = useRef<HTMLElement | null>(null);
   const [ledgerSummary, setLedgerSummary] = useState<LedgerTableSummary | null>(null);
@@ -439,7 +439,7 @@ export const App: React.FC = () => {
 
     if (isTraySurface) {
       let visibilityRevision = 0;
-      void subscribeTauriEvent<boolean>('omnibox://tray-visibility', (visible) => {
+      void subscribeTauriEvent<boolean>('gptbox://tray-visibility', (visible) => {
         visibilityRevision += 1;
         surfaceVisible.current = visible;
         setTrayVisible(visible);
@@ -459,7 +459,7 @@ export const App: React.FC = () => {
       });
     }
 
-    void subscribeTauriEvent<string>('omnibox://workbench-view', (view) => {
+    void subscribeTauriEvent<string>('gptbox://workbench-view', (view) => {
       const next = coerceMainView(view);
       if (next) setActiveView(next);
     }).then((fn) => {
@@ -489,14 +489,14 @@ export const App: React.FC = () => {
       else fn?.();
     });
 
-    void subscribeTauriEvent<{ tab?: string }>('omnibox://tray-tab', (payload) => {
+    void subscribeTauriEvent<{ tab?: string }>('gptbox://tray-tab', (payload) => {
       if (typeof payload?.tab === 'string') setTrayTab(normalizeTrayTab(payload.tab));
     }).then((fn) => {
       if (active) unlistenTab = fn;
       else fn?.();
     });
 
-    void subscribeTauriEvent<unknown>('omnibox://refresh-quotas', () => {
+    void subscribeTauriEvent<unknown>('gptbox://refresh-quotas', () => {
       void handleRefreshQuotasRef.current(LOCKED_HOST);
     }).then((fn) => {
       if (active) unlistenRefresh = fn;
@@ -888,7 +888,7 @@ export const App: React.FC = () => {
   useEffect(() => {
     if (isTraySurface) return;
     const onStorage = (event: StorageEvent) => {
-      if (event.key !== 'omnibox.workbenchSection') return;
+      if (event.key !== 'gptbox.workbenchSection') return;
       const section = readFocusSection();
       if (section) setFocusSection(section);
       if (section === 'quota' || section === 'plan') setActiveView('overview');
@@ -1104,7 +1104,7 @@ export const App: React.FC = () => {
           onOpenFullWorkbench={(targetView, section) => {
             if (section) {
               try {
-                window.localStorage.setItem('omnibox.workbenchSection', section);
+                window.localStorage.setItem('gptbox.workbenchSection', section);
               } catch {
                 // Ignore restricted storage
               }

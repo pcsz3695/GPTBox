@@ -13,10 +13,10 @@ function mount(url, markup, host = 'codex') {
   const dom = new JSDOM(`<!doctype html><html><body>${markup}</body></html>`, { url, pretendToBeVisual: true, runScripts: 'outside-only' });
   const win = dom.window;
   win.module = { exports: {} };
-  win.__OMNIBOX_HUD_BOOT__ = { host, selectors: host === 'codex' ? selectors : JSON.parse(readFileSync(new URL('../../cdp-runtime/selectors/antigravity.json', import.meta.url), 'utf8')) };
-  win.__omniboxHudBridge = payload => reports.push(JSON.parse(payload));
+  win.__GPTBOX_HUD_BOOT__ = { host, selectors: host === 'codex' ? selectors : JSON.parse(readFileSync(new URL('../../cdp-runtime/selectors/antigravity.json', import.meta.url), 'utf8')) };
+  win.__gptboxHudBridge = payload => reports.push(JSON.parse(payload));
   win.eval(src);
-  return { win, reports, dispose() { win.__OMNIBOX_HUD_V1__?.dispose(); win.close(); } };
+  return { win, reports, dispose() { win.__GPTBOX_HUD_V1__?.dispose(); win.close(); } };
 }
 
 test('ChatGPT.app ProseMirror composers bind from initialRoute; settings forms stay empty', () => {
@@ -25,10 +25,10 @@ test('ChatGPT.app ProseMirror composers bind from initialRoute; settings forms s
     '<main data-codex-composer><div data-composer-input class="ProseMirror" contenteditable="true"></div></main>',
   );
   try {
-    assert.equal(live.win.document.querySelectorAll('[data-omnibox-hud]').length, 1);
+    assert.equal(live.win.document.querySelectorAll('[data-gptbox-hud]').length, 1);
     assert.equal(live.reports.at(-1)?.hudMounted, true);
     assert.equal(live.reports.at(-1)?.slots[0].conversationId, 'thread-abc');
-    const style = live.win.document.querySelector('[data-omnibox-hud]').shadowRoot.querySelector('style').textContent;
+    const style = live.win.document.querySelector('[data-gptbox-hud]').shadowRoot.querySelector('style').textContent;
     assert.match(style, /position:\s*fixed/);
     assert.doesNotMatch(style, /--vscode-/);
   } finally { live.dispose(); }
@@ -38,7 +38,7 @@ test('ChatGPT.app ProseMirror composers bind from initialRoute; settings forms s
     '<form><label>Name</label><textarea name="display-name"></textarea></form>',
   );
   try {
-    assert.equal(settings.win.document.querySelectorAll('[data-omnibox-hud]').length, 0);
+    assert.equal(settings.win.document.querySelectorAll('[data-gptbox-hud]').length, 0);
     assert.equal(settings.reports.at(-1)?.hudMounted, false);
   } finally { settings.dispose(); }
 
@@ -47,7 +47,7 @@ test('ChatGPT.app ProseMirror composers bind from initialRoute; settings forms s
     '<form><textarea id="prompt-textarea"></textarea></form>',
   );
   try {
-    assert.equal(classic.win.document.querySelectorAll('[data-omnibox-hud]').length, 1);
+    assert.equal(classic.win.document.querySelectorAll('[data-gptbox-hud]').length, 1);
     assert.equal(classic.reports.at(-1)?.slots[0].conversationId, 'web-thread');
   } finally { classic.dispose(); }
 });
@@ -70,7 +70,7 @@ test('app desktop composers mount a blank new chat and ignore a borrowed local s
   for (const input of ['<textarea data-testid="composer-input"></textarea>', '<div role="textbox" contenteditable="true" data-lexical-editor="true"></div>']) {
     const live = mount('app://-/index.html', '<main><form data-testid="composer">' + input + '</form></main>');
     try {
-      const api = live.win.__OMNIBOX_HUD_V1__;
+      const api = live.win.__GPTBOX_HUD_V1__;
       assert.equal(api.instances.size, 1);
       const instance = [...api.instances.values()][0];
       assert.equal(live.reports.at(-1).slots[0].conversationId, '');
@@ -101,13 +101,13 @@ test('anonymous mounting still excludes editors, messages, login, dialogs and se
     '<div class="xterm"><textarea data-testid="composer-input"></textarea></div>' +
     '<div role="dialog"><textarea data-testid="composer-input"></textarea></div></main>';
   const live = mount('app://-/index.html', markup);
-  try { assert.equal(live.win.__OMNIBOX_HUD_V1__.instances.size, 0); } finally { live.dispose(); }
+  try { assert.equal(live.win.__GPTBOX_HUD_V1__.instances.size, 0); } finally { live.dispose(); }
 });
 
 test('nested composer selectors mount once, preserve Codex text and render safe English details', () => {
   const live = mount('https://chatgpt.com/c/thread-abc', '<main data-codex-composer><label>Ask anything</label><div data-composer-input><div class="ProseMirror" contenteditable="true">Keep this text</div></div></main>');
   try {
-    const { win, reports } = live, api = win.__OMNIBOX_HUD_V1__;
+    const { win, reports } = live, api = win.__GPTBOX_HUD_V1__;
     assert.equal(reports.at(-1).slots.length, 1);
     assert.equal(api.instances.size, 1);
     const instance = [...api.instances.values()][0];
@@ -117,7 +117,7 @@ test('nested composer selectors mount once, preserve Codex text and render safe 
     assert.equal(api.applyMetrics({ ...packet, host: 'antigravity', metricsSequence: 2 }), false);
     assert.equal(win.document.querySelector('label').textContent, 'Ask anything');
     assert.equal(win.document.querySelector('[contenteditable]').textContent, 'Keep this text');
-    assert.equal(win.__OMNIBOX_I18N_V1__, undefined);
+    assert.equal(win.__GPTBOX_I18N_V1__, undefined);
     assert.equal(instance.shadow.querySelectorAll('[role="toolbar"] button.capsule[type="button"]').length, 3);
     assert.equal(instance.shadow.querySelector('.bar, #details'), null);
     assert.equal(instance.shadow.querySelector('.spark'), null);
@@ -184,7 +184,7 @@ test('nested composer selectors mount once, preserve Codex text and render safe 
 test('hover grace, live themes and narrow viewport positioning survive composer replacement', async () => {
   const live = mount('https://chatgpt.com/c/thread-abc', '<main data-codex-composer><div data-composer-input contenteditable="true"></div></main>');
   try {
-    const { win } = live, api = win.__OMNIBOX_HUD_V1__;
+    const { win } = live, api = win.__GPTBOX_HUD_V1__;
     let instance = [...api.instances.values()][0];
     assert.equal(api.applyMetrics({ ...metrics, paneSlotId: instance.slotId, contextSegments: undefined }), true);
     win.document.body.style.backgroundColor = 'rgb(255, 255, 255)';
@@ -237,16 +237,16 @@ test('hover grace, live themes and narrow viewport positioning survive composer 
 test('blocked initial routes and hidden composers never mount a HUD', () => {
   for (const route of ['/settings', '/oauth/callback', '/login']) {
     const live = mount('https://chatgpt.com/index.html?initialRoute=' + encodeURIComponent(route), '<main data-codex-composer><div data-composer-input contenteditable="true"></div></main>');
-    try { assert.equal(live.win.__OMNIBOX_HUD_V1__.instances.size, 0); } finally { live.dispose(); }
+    try { assert.equal(live.win.__GPTBOX_HUD_V1__.instances.size, 0); } finally { live.dispose(); }
   }
   const hidden = mount('https://chatgpt.com/c/thread-abc', '<main hidden data-codex-composer><div data-composer-input contenteditable="true"></div></main>');
-  try { assert.equal(hidden.win.__OMNIBOX_HUD_V1__.instances.size, 0); } finally { hidden.dispose(); }
+  try { assert.equal(hidden.win.__GPTBOX_HUD_V1__.instances.size, 0); } finally { hidden.dispose(); }
 });
 
 test('each tall popover scrolls above its own trigger without covering the dock or clipping its arrow', () => {
   const live = mount('https://chatgpt.com/c/thread-abc', '<main data-codex-composer><div data-composer-input contenteditable="true"></div></main>');
   try {
-    const { win } = live, instance = [...win.__OMNIBOX_HUD_V1__.instances.values()][0];
+    const { win } = live, instance = [...win.__GPTBOX_HUD_V1__.instances.values()][0];
     Object.defineProperty(win, 'innerWidth', { value: 320 });
     Object.defineProperty(win, 'innerHeight', { value: 620 });
     for (const [index, id] of ['session', 'tokens', 'context'].entries()) {

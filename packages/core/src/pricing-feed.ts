@@ -194,7 +194,7 @@ export class PricingFeed {
     }
   }
   async sync(options: { fetchImpl?: typeof fetch; urls?: string[] } = {}): Promise<PricingSyncResult> {
-    const configured = process.env.OMNIBOX_PRICING_FEED_URL?.trim();
+    const configured = (process.env.GPTBOX_PRICING_FEED_URL ?? process.env.OMNIBOX_PRICING_FEED_URL)?.trim();
     const urls = options.urls ?? (configured ? [configured, ...FEED_URLS] : FEED_URLS);
     const fetchImpl = options.fetchImpl ?? resolveOutboundFetch();
     let lastError = '离线或网络不可用，已保留当前价格基准';

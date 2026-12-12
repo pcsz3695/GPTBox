@@ -311,7 +311,7 @@ export class MaintenanceJournal {
     await this.ensureTrash();
     let stamp = Date.now();
     for (let attempt = 0; attempt < 1000; attempt += 1) {
-      const id = `OmniBox-cleanup-${stamp}`;
+      const id = `GPTBox-cleanup-${stamp}`;
       const dir = this.snapshotDir(id);
       try {
         await mkdir(dir, { mode: 0o700 });
@@ -360,7 +360,7 @@ export class MaintenanceJournal {
     }
     const discovered = names.flatMap(name => {
       const match = SNAPSHOT_ID_REGEX.exec(name);
-      return match ? [{ id: name, stamp: Number(name.slice('OmniBox-cleanup-'.length)) || 0 }] : [];
+      return match ? [{ id: name, stamp: Number(match[1]) || 0 }] : [];
     }).sort((a, b) => b.stamp - a.stamp || b.id.localeCompare(a.id));
     const snapshots: SnapshotSummary[] = [];
     for (const { id } of discovered) {

@@ -236,7 +236,7 @@ pub fn format_environment_diagnostics(fields: &DiagnosticFields) -> String {
         os = fields.os,
         arch = fields.arch,
         build = fields.build,
-        data_dir = fields.data_dir,
+        data_dir = if fields.custom_data_dir { "自定义" } else { "本机默认" },
         login = yes_no(fields.launch_at_login),
         chatgpt = yes_no(fields.auto_open_chatgpt),
         dock = yes_no(fields.hide_dock_when_closed),
@@ -250,7 +250,7 @@ pub struct DiagnosticFields {
     pub os: String,
     pub arch: String,
     pub build: String,
-    pub data_dir: String,
+    pub custom_data_dir: bool,
     pub launch_at_login: bool,
     pub auto_open_chatgpt: bool,
     pub hide_dock_when_closed: bool,
@@ -289,7 +289,7 @@ pub fn on_app_ready(app: &AppHandle) {
 
 #[tauri::command]
 pub fn get_launch_preferences() -> Result<LaunchPreferences, String> {
-    let data = paths::ensure_omnibox_private_data_dir()?;
+    let data = paths::ensure_gptbox_private_data_dir()?;
     let agents = launch_agents_dir()?;
     Ok(assemble(
         &load_desktop_prefs(&data),
@@ -299,7 +299,7 @@ pub fn get_launch_preferences() -> Result<LaunchPreferences, String> {
 
 #[tauri::command]
 pub fn set_launch_at_login(enabled: bool) -> Result<LaunchPreferences, String> {
-    let data = paths::ensure_omnibox_private_data_dir()?;
+    let data = paths::ensure_gptbox_private_data_dir()?;
     let agents = launch_agents_dir()?;
     let executable = env::current_exe()
         .map_err(|err| user_error("暂时无法定位 GPTBox 程序，开机自启未更改", err))?;
@@ -349,7 +349,7 @@ pub fn set_auto_check_updates(enabled: bool) -> Result<LaunchPreferences, String
 
 #[tauri::command]
 pub fn copy_environment_diagnostics(app: AppHandle) -> Result<DiagnosticClipboard, String> {
-    let data = paths::ensure_omnibox_private_data_dir()?;
+    let data = paths::ensure_gptbox_private_data_dir()?;
     let prefs = load_desktop_prefs(&data);
     let agents = launch_agents_dir().unwrap_or_else(|_| PathBuf::new());
     let text = format_environment_diagnostics(&DiagnosticFields {
@@ -357,7 +357,7 @@ pub fn copy_environment_diagnostics(app: AppHandle) -> Result<DiagnosticClipboar
         os: env::consts::OS.to_string(),
         arch: env::consts::ARCH.to_string(),
         build: build_label(),
-        data_dir: data.to_string_lossy().into_owned(),
+        custom_data_dir: crate::system::app_var("DATA_DIR").is_ok_and(|value| !value.trim().is_empty()),
         launch_at_login: launch_agent_enabled(&agents),
         auto_open_chatgpt: prefs.auto_open_chatgpt,
         hide_dock_when_closed: prefs.hide_dock_when_closed,
@@ -371,7 +371,7 @@ fn mutate_prefs(mutate: impl FnOnce(&mut DesktopPrefs)) -> Result<LaunchPreferen
     let _guard = PREFS_LOCK
         .lock()
         .map_err(|_| "设置暂时无法保存，请稍候再试".to_string())?;
-    let data = paths::ensure_omnibox_private_data_dir()?;
+    let data = paths::ensure_gptbox_private_data_dir()?;
     let mut prefs = load_desktop_prefs(&data);
     mutate(&mut prefs);
     save_desktop_prefs(&data, &prefs)?;
@@ -389,13 +389,13 @@ fn assemble(prefs: &DesktopPrefs, launch_at_login: bool) -> LaunchPreferences {
 }
 
 fn hide_dock_pref() -> bool {
-    paths::ensure_omnibox_private_data_dir()
+    paths::ensure_gptbox_private_data_dir()
         .map(|dir| load_desktop_prefs(&dir).hide_dock_when_closed)
         .unwrap_or(true)
 }
 
 fn launch_agents_dir() -> Result<PathBuf, String> {
-    if let Some(override_dir) = env::var_os("OMNIBOX_LAUNCH_AGENTS_DIR") {
+    if let Some(override_dir) = crate::system::app_var_os("LAUNCH_AGENTS_DIR") {
         if !override_dir.is_empty() {
             return Ok(PathBuf::from(override_dir));
         }
@@ -410,7 +410,7 @@ fn default_launch_agents_dir() -> Result<PathBuf, String> {
 }
 
 fn manages_system_launchd(dir: &Path) -> bool {
-    if env::var_os("OMNIBOX_LAUNCH_AGENTS_DIR").is_some_and(|value| !value.is_empty()) {
+    if crate::system::app_var_os("LAUNCH_AGENTS_DIR").is_some_and(|value| !value.is_empty()) {
         return false;
     }
     #[cfg(target_os = "macos")]
@@ -487,7 +487,7 @@ fn remove_our_launch_agent(path: &Path) -> Result<(), String> {
 
 /// 复用 `process_guard` 官方 OpenAI 签名校验与进程快照链路，在未运行时带回环 CDP 参数安全拉起 ChatGPT.app。
 pub fn auto_open_chatgpt_if_enabled() -> Result<(), String> {
-    let data = paths::ensure_omnibox_private_data_dir()?;
+    let data = paths::ensure_gptbox_private_data_dir()?;
     let prefs = load_desktop_prefs(&data);
     if !should_auto_open_chatgpt(prefs.auto_open_chatgpt, Some(false)) {
         return Ok(());
@@ -746,22 +746,28 @@ mod tests {
 
     #[test]
     fn diagnostics_list_preferences_without_adding_secrets() {
-        let text = format_environment_diagnostics(&DiagnosticFields {
+        let mut fields = DiagnosticFields {
             version: "0.1.0".into(),
             os: "macos".into(),
             arch: "aarch64".into(),
             build: "debug".into(),
-            data_dir: "/tmp/omnibox-data".into(),
+            custom_data_dir: false,
             launch_at_login: false,
             auto_open_chatgpt: true,
             hide_dock_when_closed: true,
             auto_check_updates: true,
-        });
+        };
+        let text = format_environment_diagnostics(&fields);
         assert!(text.contains("GPTBox 0.1.0"));
-        assert!(text.contains("数据目录: /tmp/omnibox-data"));
+        assert!(text.lines().any(|line| line == "数据目录: 本机默认"));
         assert!(text.contains("启动时打开 ChatGPT: 开启"));
         assert!(text.contains("关闭窗口时隐藏程序坞: 开启"));
         assert!(!text.contains("Antigravity"));
         assert!(!text.to_ascii_lowercase().contains("token"));
+        fields.custom_data_dir = true;
+        let custom = format_environment_diagnostics(&fields);
+        assert_eq!(custom, text.replace("本机默认", "自定义"));
+        assert!(!custom.contains('/'));
+        assert!(!custom.contains('\\'));
     }
 }

@@ -1,5 +1,5 @@
 /**
- * @omnibox/shared — 三路并行开发的统一契约定义（只读契约，勿随意破坏向后兼容）
+ * @gptbox/shared — 三路并行开发的统一契约定义（只读契约，勿随意破坏向后兼容）
  * 严格遵循 docs/ARCHITECTURE_BLUEPRINT.md
  */
 
@@ -80,6 +80,8 @@ export interface UsageLedgerRecord {
   estimatedUsd: number | null;
   estimatedSavedUsd: number | null;
   tokensPerSecond: number | null;
+  /** Output tokens with a matching measured interval, when different from billable output. */
+  speedOutputTokens?: number;
   isSubagent?: boolean;
   /** 来源端分类：`cli`（Codex CLI / codex exec）或 `desktop`（ChatGPT.app / Codex Desktop）。 */
   clientSource?: UsageClientSource;
@@ -188,7 +190,7 @@ export interface LedgerTableSummary {
   tpsSamples: number;
   /** `cacheRead / (uncachedInput + cacheRead + cacheWrite)`, or null when there is no input. */
   cacheHitRatio: number | null;
-  /** Output-token-weighted `tokensPerSecond` for turns with a positive speed, or null. */
+  /** Total measured output tokens divided by the sum of the matching durations, or null. */
   weightedAvgTps: number | null;
   allTimeTotals: LedgerAllTimeTotals;
   todayTotals: LedgerTodayTotals;
@@ -222,7 +224,11 @@ export interface HudMetricsPayload {
   turnCount: number;
   currentTurnDurationSec: number;
   tokensPerSecond: number | null;
+  speedSource?: 'message' | 'stream';
   activeSubagents: number;
+  /** Direct child threads waiting on another agent, excluded from activeSubagents. */
+  waitingSubagents?: number;
+  waitingForAgent?: boolean;
   /** 第二段：Token 与缓存 */
   totalTokens: number;
   cacheHitRatio: number | null;
@@ -232,7 +238,7 @@ export interface HudMetricsPayload {
   contextFillRatio: number | null;
   contextIsApproximate: boolean;
   compactionCount: number;
-  availability?: 'ready' | 'cached' | 'partial' | 'remote_unbridged' | 'remote_stale' | 'new_chat';
+  availability?: 'ready' | 'cached' | 'partial' | 'remote_unbridged' | 'remote_stale' | 'new_chat' | 'loading' | 'unavailable';
   remoteHostLabel?: string | null;
   /** DOM / 多阶段遥测。缺省时 HUD 按宿主自己的探测与旧字段渲染。 */
   activityPhase?: 'idle' | 'generating' | 'executing';
@@ -322,7 +328,7 @@ export interface CdpRuntimeStatus {
 
 export type RefreshMode = 'adaptive' | 'manual_only';
 
-export interface OmniBoxStateSnapshot {
+export interface GPTBoxStateSnapshot {
   version: string;
   refreshMode: RefreshMode;
   privacyMasked: boolean;

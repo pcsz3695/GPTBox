@@ -26,7 +26,7 @@ test('packaged Node is stable 22.x at least 22.15', () => {
 
 test('explicit runtime and GravityBox precede shell candidates without requiring PATH', async () => {
   const candidates = await runtimeCandidates({
-    env: { OMNIBOX_NODE_BIN: '/fixture/custom/node', PATH: ['/fixture/bin', '/fixture/bin'].join(delimiter) },
+    env: { GPTBOX_NODE_BIN: '/fixture/custom/node', PATH: ['/fixture/bin', '/fixture/bin'].join(delimiter) },
     platform: 'darwin', executable: '/fixture/running/node',
   });
   assert.deepEqual(candidates.slice(0, 4), [
@@ -38,11 +38,11 @@ test('explicit runtime and GravityBox precede shell candidates without requiring
 });
 
 test('missing or incompatible runtimes fail without replacing an existing runtime', async () => {
-  const directory = await mkdtemp(join(tmpdir(), 'omnibox-invalid-node-'));
+  const directory = await mkdtemp(join(tmpdir(), 'gptbox-invalid-node-'));
   try {
     const target = join(directory, process.platform === 'win32' ? 'node.exe' : 'node');
     await writeFile(target, 'previous runtime');
-    await assert.rejects(prepareNodeRuntime({ directory, candidates: ['/missing/node'], env: {} }), /OMNIBOX_NODE_BIN/);
+    await assert.rejects(prepareNodeRuntime({ directory, candidates: ['/missing/node'], env: {} }), /GPTBOX_NODE_BIN/);
     assert.equal(await readFile(target, 'utf8'), 'previous runtime');
     assert.throws(() => probeNode(process.execPath, { arch: 'wrong-architecture' }));
   } finally {
@@ -56,7 +56,7 @@ test('real compatible Node is copied as a standalone executable and revalidated'
     try { probeNode(candidate); return true; } catch { return false; }
   });
   if (!source) return t.skip('No compatible Node 22 installed for the real binary copy check');
-  const directory = await mkdtemp(join(tmpdir(), 'omnibox-bundled-node-'));
+  const directory = await mkdtemp(join(tmpdir(), 'gptbox-bundled-node-'));
   try {
     const result = await prepareNodeRuntime({ directory, candidates: ['/missing/node', source] });
     assert.equal(probeNode(result.target).version, result.version);
@@ -70,6 +70,6 @@ test('real compatible Node is copied as a standalone executable and revalidated'
 
 test('desktop build prepares Node and recursively includes runtime resources', async () => {
   const config = JSON.parse(await readFile(new URL('./tauri.conf.json', import.meta.url), 'utf8'));
-  assert.match(config.build.beforeBuildCommand, /npm exec --workspace @omnibox\/desktop -- node src-tauri\/prepare-node-runtime\.mjs/);
+  assert.match(config.build.beforeBuildCommand, /npm exec --workspace @gptbox\/desktop -- node src-tauri\/prepare-node-runtime\.mjs/);
   assert.equal(config.bundle.resources['sidecar/'], 'sidecar/');
 });

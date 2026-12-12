@@ -1,9 +1,9 @@
 {
-  "name": "@omnibox/desktop",
+  "name": "@gptbox/desktop",
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "OmniBox Tauri v2 cross-platform (macOS + Windows) tray shell & OS native bridge",
+  "description": "GPTBox Tauri v2 cross-platform (macOS + Windows) tray shell & OS native bridge",
   "scripts": {
     "typecheck": "cargo check --locked --manifest-path src-tauri/Cargo.toml",
     "test": "cargo test --locked --manifest-path src-tauri/Cargo.toml",

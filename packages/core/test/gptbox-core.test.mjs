@@ -42,7 +42,7 @@ test('6679 persisted Codex rows survive restart and APIs exclude legacy hosts wi
   const server = new LoopbackServer(store);
   t.after(async () => { await server.close(); store.close(); });
   const { port, token } = await server.start();
-  const get = path => fetch(`http://127.0.0.1:${port}/api/v1/${path}`, { headers: { 'x-omnibox-access': token } });
+  const get = path => fetch(`http://127.0.0.1:${port}/api/v1/${path}`, { headers: { 'x-gptbox-access': token } });
   const summary = await (await get('ledger/summary')).json();
   assert.equal(summary.totalRecords, 6679);
   assert.ok(summary.records.every(row => row.host === 'codex'));
@@ -63,7 +63,7 @@ test('settings accept valid legacy fields as no-ops and never persist their cred
   t.after(async () => { await server.close(); store.close(); });
   const { port, token } = await server.start();
   const patch = data => fetch(`http://127.0.0.1:${port}/api/v1/settings`, { method: 'POST',
-    headers: { 'x-omnibox-access': token }, body: JSON.stringify(data) });
+    headers: { 'x-gptbox-access': token }, body: JSON.stringify(data) });
   const result = await patch({ refreshMode: 'manual_only', privacyMasked: false, hudEnabled: false,
     geminiManualCookie: 'SID=fictional-only', geminiCookieSource: 'manual', antigravityLocale: 'zh-CN' });
   assert.equal(result.status, 200);
@@ -224,7 +224,7 @@ test('Codex CLI vs Desktop clientSource classification, backfill, and ledger API
   const { port, token } = await server.start();
   await server.index();
 
-  const call = (path) => fetch(`http://127.0.0.1:${port}${path}`, { headers: { 'x-omnibox-access': token } });
+  const call = (path) => fetch(`http://127.0.0.1:${port}${path}`, { headers: { 'x-gptbox-access': token } });
   const all = await (await call('/api/v1/ledger/summary?window=all')).json();
   assert.equal(all.totalRecords, 2);
   const cli = await (await call('/api/v1/ledger/summary?window=all&source=cli')).json();

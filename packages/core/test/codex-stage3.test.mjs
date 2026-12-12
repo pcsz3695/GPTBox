@@ -10,7 +10,7 @@ import { quotaKindFromMinutes, windowKindLabel } from '../src/contracts.ts';
 const epoch = 1_700_000_000_000;
 const line = (type, payload, sec = 0) => JSON.stringify({ type, payload, timestamp: new Date(epoch + sec * 1000).toISOString() });
 async function fixture(t, transport, fallback) {
-  const home = await mkdtemp(join(tmpdir(), 'omnibox-codex-stage3-'));
+  const home = await mkdtemp(join(tmpdir(), 'gptbox-codex-stage3-'));
   await mkdir(join(home, 'sessions'));
   await writeFile(join(home, 'auth.json'), JSON.stringify({ tokens: { access_token: 'fixture', account_id: 'account-a' } }));
   const store = new StorageEngine(':memory:'), adapter = new CodexAdapter(home, transport, fallback);
@@ -20,7 +20,7 @@ async function fixture(t, transport, fallback) {
 const gate = { read: (_scope, { readWithoutUI }) => readWithoutUI() };
 const window = (used_percent, seconds, reset = epoch / 1000 + seconds / 2) => ({ used_percent, limit_window_seconds: seconds, reset_at: reset });
 
-test('Codex context uses latest token counts, preserves over-capacity ratio and partial pricing', async t => {
+test('Codex caps context at the desktop window while preserving full billable tokens and partial pricing', async t => {
   const { home, store, adapter } = await fixture(t);
   const file = join(home, 'sessions/context.jsonl');
   await writeFile(file, [line('session_meta', { id: 'context' }),
@@ -28,16 +28,19 @@ test('Codex context uses latest token counts, preserves over-capacity ratio and 
     line('token_usage_record', { response_id: 'priced', usage: { input_tokens: 120, cached_input_tokens: 70, cache_write_input_tokens: 10, output_tokens: 20 } }, 1),
     line('response_item', { type: 'message', role: 'developer', content: [{ text: 'huge'.repeat(1000) }] }, 2), ''].join('\n'));
   const first = await adapter.hudMetrics('context', 'pane', store);
-  assert.deepEqual(first.contextSegments, { sys: 70, tool: 50, msg: 20 });
-  assert.equal(first.contextUsedTokens, 120);
-  assert.equal(first.contextFillRatio, 1.2);
+  assert.deepEqual(first.contextSegments, { sys: 0, tool: 0, msg: 0 });
+  assert.equal(first.contextUsedTokens, 100);
+  assert.equal(first.contextFillRatio, 1);
+  assert.equal(first.totalTokens, 140);
+  assert.equal(first.detail.tokens.cacheRead, 70);
   assert.equal(first.unpricedSteps, 0);
   await appendFile(file, line('token_usage_record', { response_id: 'unknown', model: 'unknown', usage: { input_tokens: 10, output_tokens: 5 } }, 3) + '\n');
   const mixed = await adapter.hudMetrics('context', 'pane', store);
   assert.equal(mixed.detail.estimatedUsd, first.detail.estimatedUsd);
   assert.equal(mixed.detail.estimatedSavedUsd, first.detail.estimatedSavedUsd);
   assert.equal(mixed.unpricedSteps, 1);
-  assert.deepEqual(mixed.contextSegments, { sys: 0, tool: 10, msg: 5 });
+  assert.equal(mixed.contextUsedTokens, null);
+  assert.deepEqual(mixed.contextSegments, { sys: 0, tool: 0, msg: 0 });
 });
 
 test('Codex speed requires explicit streaming timing and gates each sample across tool/idle gaps', async t => {

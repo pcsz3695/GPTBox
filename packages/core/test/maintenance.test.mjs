@@ -12,7 +12,7 @@ import { fingerprint, pathIdentity, reconcileMoves } from '../src/maintenance-jo
 import { MaintenanceService, defaultMaintenanceRoots } from '../src/maintenance.ts';
 import { useMaintenanceEngine } from '../src/routes-maintenance.ts';
 
-process.env.OMNIBOX_MAINTENANCE_SANDBOX = '1';
+process.env.GPTBOX_MAINTENANCE_SANDBOX = '1';
 
 const MAIN = '11111111-1111-4111-8111-111111111111';
 const OLD = '22222222-2222-4222-8222-222222222222';
@@ -20,7 +20,7 @@ const YOUNG = '33333333-3333-4333-8333-333333333333';
 const HOT = '44444444-4444-4444-8444-444444444444';
 
 async function tempRoot() {
-  return realpath(await mkdtemp(join(tmpdir(), 'omnibox-maint-')));
+  return realpath(await mkdtemp(join(tmpdir(), 'gptbox-maint-')));
 }
 
 function daysAgo(days) {
@@ -138,14 +138,14 @@ test('scan classifies caches, aged logs and protected data, and clean leaves pro
   assert.equal(byName.AgentSubagentDatabases.defaultSelected, false);
   assert.equal(byName.Cache.defaultSelected, true);
   const protectedById = Object.fromEntries(week.protectedEntries.map(entry => [entry.id, entry]));
-  for (const id of ['state.vscdb', 'cookies', 'session-db', 'oauth', 'omnibox-state']) {
+  for (const id of ['state.vscdb', 'cookies', 'session-db', 'oauth', 'gptbox-state']) {
     assert.equal(protectedById[id].protected, true);
     assert.ok(protectedById[id].bytes > 0, id);
   }
   assert.equal(protectedById['state.vscdb'].bytes, 5);
   assert.equal(protectedById.cookies.bytes, 6);
   assert.equal(protectedById.oauth.bytes, 5);
-  assert.equal(protectedById['omnibox-state'].bytes, 6);
+  assert.equal(protectedById['gptbox-state'].bytes, 6);
   assert.equal(week.composition.releasableCacheBytes, week.entries.filter(entry => entry.category === 'safe').reduce((sum, entry) => sum + entry.bytes, 0));
   assert.equal(week.releasableBytes, week.composition.releasableCacheBytes + week.composition.slimmableLogBytes);
   const all = await service.scan({ retentionDays: 0 });
@@ -159,7 +159,7 @@ test('scan classifies caches, aged logs and protected data, and clean leaves pro
   assert.equal(await readFile(join(profile, 'Cache', 'page.bin'), 'utf8'), 'cache');
   const cleaned = await service.clean({ categories: ['runtime_cache', 'history_logs'], retentionDays: 7 });
   assert.equal(cleaned.dryRun, false);
-  assert.match(cleaned.snapshotId, /^OmniBox-cleanup-\d+$/);
+  assert.match(cleaned.snapshotId, /^GPTBox-cleanup-\d+$/);
   assert.ok(cleaned.freedBytes > 0);
   assert.deepEqual(archived, [oldDb]);
   await assert.rejects(readFile(oldDb, 'utf8'));
@@ -220,7 +220,7 @@ test('clean moves into a restorable snapshot, undo restores, and bad copies are 
   assert.equal(await readFile(fx.file, 'utf8'), 'hello');
   const cleaned = await fx.service.clean({ categories: ['Cache'] });
   assert.equal(cleaned.freedBytes, 5);
-  assert.match(cleaned.snapshotId, /^OmniBox-cleanup-\d+$/);
+  assert.match(cleaned.snapshotId, /^GPTBox-cleanup-\d+$/);
   await assert.rejects(readFile(fx.file));
   const manifestPath = join(fx.state, 'maintenance-trash', cleaned.snapshotId, 'restore-manifest.json');
   const manifest = JSON.parse(await readFile(manifestPath, 'utf8'));
@@ -331,7 +331,7 @@ test('reconcileMoves rolls a prepared cleanup back to the original path', async 
 });
 
 test('maintenance routes require the loopback token and stay inside the sandbox', async (t) => {
-  assert.ok(process.execArgv.includes('--test') || process.argv.includes('--test') || process.env.OMNIBOX_MAINTENANCE_SANDBOX === '1');
+  assert.ok(process.execArgv.includes('--test') || process.argv.includes('--test') || process.env.GPTBOX_MAINTENANCE_SANDBOX === '1');
   const db = new StorageEngine(':memory:');
   const token = 'ab'.repeat(32);
   const server = new LoopbackServer(db, { accessToken: token });
@@ -341,7 +341,7 @@ test('maintenance routes require the loopback token and stay inside the sandbox'
     db.close();
   });
   const { port } = await server.start();
-  const headers = { 'x-omnibox-access': token, 'content-type': 'application/json' };
+  const headers = { 'x-gptbox-access': token, 'content-type': 'application/json' };
   const call = (path, method = 'GET', body) => fetch(`http://127.0.0.1:${port}${path}`, {
     method, headers, body: body === undefined ? undefined : JSON.stringify(body),
   });

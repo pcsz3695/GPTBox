@@ -32,12 +32,12 @@ function record(partial = {}) {
 describe('pricing sheet and revalue', { concurrency: 1 }, () => {
   test('locks historical fees, previews, applies and rolls back without clearing the ledger on ordinary edits', async () => {
     clearObservedModels();
-    const dir = await mkdtemp(join(tmpdir(), 'omnibox-pricing-'));
+    const dir = await mkdtemp(join(tmpdir(), 'gptbox-pricing-'));
     const store = new StorageEngine(dir);
     const server = new LoopbackServer(store);
     const { port, token } = await server.start();
     const call = (path, method = 'GET', data) => fetch(`http://127.0.0.1:${port}${path}`, {
-      method, headers: { 'x-omnibox-access': token, 'content-type': 'application/json' },
+      method, headers: { 'x-gptbox-access': token, 'content-type': 'application/json' },
       body: data === undefined ? undefined : JSON.stringify(data),
     });
     try {
@@ -109,11 +109,11 @@ describe('pricing sheet and revalue', { concurrency: 1 }, () => {
     const server = new LoopbackServer(store);
     const { port, token } = await server.start();
     const call = (path, method = 'GET', data) => fetch(`http://127.0.0.1:${port}${path}`, {
-      method, headers: { 'x-omnibox-access': token, 'content-type': 'application/json' },
+      method, headers: { 'x-gptbox-access': token, 'content-type': 'application/json' },
       body: data === undefined ? undefined : JSON.stringify(data),
     });
     try {
-      process.env.OMNIBOX_PRICING_FEED_URL = 'http://example.test/feed.json';
+      process.env.GPTBOX_PRICING_FEED_URL = 'http://example.test/feed.json';
       assert.equal((await call(P.PROXY, 'POST', { mode: 'manual', manualUrl: `http://127.0.0.1:${proxy.address().port}` })).status, 200);
       const synced = await (await call(P.PRICING_SYNC, 'POST', {})).json();
       assert.equal(synced.ok, true);
@@ -124,7 +124,7 @@ describe('pricing sheet and revalue', { concurrency: 1 }, () => {
       assert.equal(offline.offline, true);
       assert.match(offline.message, /保留当前价格基准/);
     } finally {
-      delete process.env.OMNIBOX_PRICING_FEED_URL;
+      delete process.env.GPTBOX_PRICING_FEED_URL;
       await server.close();
       store.close();
       proxy.close();

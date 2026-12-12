@@ -50,7 +50,7 @@ describe('CdpSessionManager', () => {
     const manager = new CdpSessionManager({
       host: ANTIGRAVITY,
       fixture: { port: fixturePort, origin: 'https://127.0.0.1:9' },
-      getBootScript: () => 'globalThis.__OMNIBOX_HUD_V1__={dispose(){},applyMetrics(){}}',
+      getBootScript: () => 'globalThis.__GPTBOX_HUD_V1__={dispose(){},applyMetrics(){}}',
       onState: (s) => states.push(s),
       createClient: (url) => {
         const c = new FakeCdp(url);
@@ -81,11 +81,11 @@ describe('CdpSessionManager', () => {
     assert.equal(session.contextId, 7);
     assert.equal(session.navigationGeneration, 0);
     const page = clients.find(c => c.url === pageWs);
-    assert.ok(page.bindings.includes('__omniboxHudBridge'));
+    assert.ok(page.bindings.includes('__gptboxHudBridge'));
     assert.ok(page.sent.some(s => s.method === 'Page.createIsolatedWorld'));
     assert.ok(page.sent.some(s => s.method === 'Page.addScriptToEvaluateOnNewDocument'));
-    assert.ok(page.evaluations.some(e => e.expression.includes('__OMNIBOX_HUD_V1__') && e.contextId === 7));
-    assert.match(page.scripts[0].source, /omniboxBootWhenReady/);
+    assert.ok(page.evaluations.some(e => e.expression.includes('__GPTBOX_HUD_V1__') && e.contextId === 7));
+    assert.match(page.scripts[0].source, /gptboxBootWhenReady/);
     session.contextId = undefined;
     await assert.rejects(() => manager.evaluateInIsolatedWorld(session, '1'), StaleExecutionContextError);
     session.contextId = 7;
@@ -203,7 +203,7 @@ function exeOf(app) {
 }
 
 it('a broken Codex candidate does not block a signed ChatGPT.app', async (t) => {
-  const root = await mkdtemp(join(tmpdir(), 'omnibox-cdp-scan-'));
+  const root = await mkdtemp(join(tmpdir(), 'gptbox-cdp-scan-'));
   t.after(() => rm(root, { recursive: true, force: true }));
   const bad = join(root, 'Codex.app');
   const good = join(root, 'ChatGPT.app');
@@ -250,7 +250,7 @@ it('a broken Codex candidate does not block a signed ChatGPT.app', async (t) => 
 });
 
 it('publishes one error only after every discover candidate throws', async (t) => {
-  const root = await mkdtemp(join(tmpdir(), 'omnibox-cdp-fail-'));
+  const root = await mkdtemp(join(tmpdir(), 'gptbox-cdp-fail-'));
   t.after(() => rm(root, { recursive: true, force: true }));
   const bad = join(root, 'Codex.app');
   const worse = join(root, 'ChatGPT.app');

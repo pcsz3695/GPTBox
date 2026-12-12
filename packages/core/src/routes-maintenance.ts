@@ -18,7 +18,7 @@ export function useMaintenanceEngine(engine: MaintenanceService | undefined) {
 }
 
 function runningTests(): boolean {
-  return process.env.OMNIBOX_MAINTENANCE_SANDBOX === '1'
+  return (process.env.GPTBOX_MAINTENANCE_SANDBOX ?? process.env.OMNIBOX_MAINTENANCE_SANDBOX) === '1'
     || process.execArgv.includes('--test')
     || process.argv.includes('--test');
 }

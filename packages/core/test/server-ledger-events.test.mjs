@@ -29,7 +29,7 @@ test('ledger summary from/to and events stay authenticated, paged and searchable
   }
   const { port, token } = await server.start();
   const get = (path, access = token) => fetch(`http://127.0.0.1:${port}${path}`, {
-    headers: { 'x-omnibox-access': access },
+    headers: { 'x-gptbox-access': access },
   });
   assert.equal((await get(P.LEDGER_EVENTS, 'nope')).status, 401);
   assert.equal((await get(`${P.LEDGER_SUMMARY}?from=${iso(0)}&to=${iso(-1)}`)).status, 400);

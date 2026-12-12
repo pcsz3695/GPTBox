@@ -9,7 +9,7 @@ import { MessageChannel } from 'node:worker_threads';
 const bundle = await build({
   stdin: {
     contents: `export { TrayPopoverSurface, buildTrayUsage, buildTraySummaryUsage, normalizeTrayTab } from './src/components/TrayPopoverSurface.tsx';
-      export { OmniBoxApiClient } from './src/api/omniboxClient.ts';
+      export { GPTBoxApiClient } from './src/api/gptboxClient.ts';
       export { createElement, act } from 'react'; export { createRoot } from 'react-dom/client';`,
     resolveDir: fileURLToPath(new URL('../', import.meta.url)),
     loader: 'ts',
@@ -179,14 +179,14 @@ test('tray reads single bounded SQL summary for codex even above the former pagi
       calls.push({ url: new URL(url), init });
       return json(summaryFixture());
     };
-    const client = new h.OmniBoxApiClient({ baseUrl: 'http://127.0.0.1:17321', accessToken: 'a'.repeat(64) });
+    const client = new h.GPTBoxApiClient({ baseUrl: 'http://127.0.0.1:17321', accessToken: 'a'.repeat(64) });
     const result = await client.fetchTrayUsage();
     assert.equal(calls.length, 1);
     assert.equal(calls[0].url.searchParams.get('host'), 'codex');
     assert.equal(calls[0].url.searchParams.get('window'), '30d');
     assert.equal(calls[0].url.searchParams.get('offset'), '0');
     assert.equal(calls[0].url.searchParams.get('limit'), '1');
-    assert.equal(calls[0].init.headers.get('X-OmniBox-Access'), 'a'.repeat(64));
+    assert.equal(calls[0].init.headers.get('X-GPTBox-Access'), 'a'.repeat(64));
 
     const usage = h.buildTraySummaryUsage(result.codex, window, now);
     assert.equal(usage.today.usd, 12);
@@ -213,7 +213,7 @@ test('tray reads single bounded SQL summary for codex even above the former pagi
 test('missing aggregates fail without falling back to a sample page; cancellation aborts request', async () => {
   const h = harness();
   try {
-    const client = new h.OmniBoxApiClient({ baseUrl: 'http://127.0.0.1:17321', accessToken: '' });
+    const client = new h.GPTBoxApiClient({ baseUrl: 'http://127.0.0.1:17321', accessToken: '' });
     h.win.fetch = async () => json({ records: [record('one')], summary: { records: 300001 } });
     await assert.rejects(client.fetchTrayUsage(), /汇总/);
     let cancelled = 0;
@@ -281,9 +281,11 @@ test('MenuSegmentedTabsView defaults to 用量, switches cleanly to 配额, and 
 test('1:1 GravityBox 用量 tab switches 今日/近 7 天/近 30 天/全部, Token/请求, 2x2 tiles, trend hover, and model list', async () => {
   const h = harness();
   try {
-    const at = Date.now();
+    // The fixture includes a 09:00 bar. Keep both dates at local noon, even on early-morning test runs.
+    const at = now;
+    h.win.Date.now = () => at;
     h.win.fetch = async () => json(summaryFixture(at));
-    const client = new h.OmniBoxApiClient({ baseUrl: 'http://127.0.0.1:17321', accessToken: '' });
+    const client = new h.GPTBoxApiClient({ baseUrl: 'http://127.0.0.1:17321', accessToken: '' });
     const ledgerSummaries = { codex: await client.fetchLedgerSummary('30d', 0, 'codex') };
     await h.render(props({ ledgerSummaries, ledgerRecords: [record('ignored', { estimatedUsd: 999 })] }));
     const doc = h.win.document;
@@ -419,7 +421,7 @@ test('pace renders the remaining-position cutout, red/green needle and Chinese s
 test('SQL empty, recorded zero and entirely unpriced ranges remain distinct', async () => {
   const h = harness();
   try {
-    const client = new h.OmniBoxApiClient({ baseUrl: 'http://127.0.0.1:17321', accessToken: '' });
+    const client = new h.GPTBoxApiClient({ baseUrl: 'http://127.0.0.1:17321', accessToken: '' });
     for (const mode of ['empty', 'zero', 'unpriced']) {
       const raw = summaryFixture();
       const count = mode === 'empty' ? 0 : 3;
@@ -808,7 +810,7 @@ test('today and all-time never borrow cache or pricing flags from 30 days', asyn
   try {
     const raw = summaryFixture(Date.now());
     h.win.fetch = async () => json(raw);
-    const client = new h.OmniBoxApiClient({ baseUrl: 'http://127.0.0.1:17321', accessToken: '' });
+    const client = new h.GPTBoxApiClient({ baseUrl: 'http://127.0.0.1:17321', accessToken: '' });
     const response = await client.fetchLedgerSummary('30d', 0, 'codex');
     response.summary.todayTotals = { records: 0, totalTokens: 0, estimatedUsd: 0, uncachedInput: 0, cacheRead: 0, cacheWrite: 0, unpricedRecords: 0 };
     response.summary.unpricedRecords = response.summary.records;
@@ -828,7 +830,7 @@ test('exact period queries cache results and refresh invalidates them', async ()
   try {
     const raw = summaryFixture(Date.now());
     h.win.fetch = async () => json(raw);
-    const client = new h.OmniBoxApiClient({ baseUrl: 'http://127.0.0.1:17321', accessToken: '' });
+    const client = new h.GPTBoxApiClient({ baseUrl: 'http://127.0.0.1:17321', accessToken: '' });
     const response = await client.fetchLedgerSummary('30d', 0, 'codex');
     const calls = [];
     const fetchPeriodSummary = async (period, signal) => {

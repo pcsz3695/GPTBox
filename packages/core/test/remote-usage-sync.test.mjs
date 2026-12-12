@@ -25,7 +25,7 @@ test('GPTBox hides legacy SSH routes and excludes old non-Codex environment reco
     fetchedAtIso: new Date(stamp).toISOString(), source: 'test',
   });
   const { port, token } = await server.start();
-  const headers = { 'x-omnibox-access': token, 'content-type': 'application/json' };
+  const headers = { 'x-gptbox-access': token, 'content-type': 'application/json' };
   const get = path => fetch(`http://127.0.0.1:${port}${path}`, { headers });
   assert.equal((await get(`${P.LEDGER_SUMMARY}?environment=ssh:%20bad`)).status, 400);
   const local = await (await get(`${P.LEDGER_SUMMARY}?environment=local`)).json();

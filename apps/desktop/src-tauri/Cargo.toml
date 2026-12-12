@@ -1,5 +1,5 @@
 [package]
-name = "omnibox-desktop"
+name = "gptbox-desktop"
 version = "0.1.0"
 description = "GPTBox macOS/cross-platform ChatGPT & Codex companion"
 edition = "2021"

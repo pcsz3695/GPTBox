@@ -9,7 +9,7 @@ export default defineConfig({
   plugins: [react()],
   resolve: {
     alias: {
-      '@omnibox/shared': path.resolve(__dirname, '../../packages/shared/src/index.ts'),
+      '@gptbox/shared': path.resolve(__dirname, '../../packages/shared/src/index.ts'),
     },
   },
   server: {

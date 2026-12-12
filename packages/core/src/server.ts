@@ -1,7 +1,7 @@
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import type { Socket } from 'node:net';
 import { randomBytes, timingSafeEqual } from 'node:crypto';
-import { LOOPBACK_API_PATHS as P, maskAccountLabel, type EvidenceSpan, type HostId, type OmniBoxStateSnapshot, type QuotaSnapshot, type RefreshMode } from '../../shared/src/index.ts';
+import { LOOPBACK_API_PATHS as P, maskAccountLabel, type EvidenceSpan, type HostId, type GPTBoxStateSnapshot, type QuotaSnapshot, type RefreshMode } from '../../shared/src/index.ts';
 import { Failure, type HostAdapter } from './contracts.ts';
 import { AdaptiveScheduler, CredentialGate, LogRedactor, type Activity } from './policy.ts';
 import { QuotaFailure } from './adapters/http.ts';
@@ -233,7 +233,7 @@ export class LoopbackServer {
     const states = await Promise.all([...this.adapters.values()].map(a => a.connection()));
     return states.map(state => this.runtime?.connection(state) ?? state);
   }
-  async state(): Promise<OmniBoxStateSnapshot> {
+  async state(): Promise<GPTBoxStateSnapshot> {
     const quotas = this.store.quotas().filter(q => hostId(q.host) && this.store.preference('active:' + q.host) === q.accountScopeId);
     return {
       version: '0.1.0', refreshMode: this.mode, privacyMasked: this.masked, hosts: await this.connections(),
@@ -423,11 +423,11 @@ export class LoopbackServer {
         res.setHeader('Vary', 'Origin');
       }
       if (req.method === 'OPTIONS' && origin) {
-        res.writeHead(204, { 'Access-Control-Allow-Headers': 'Content-Type, X-OmniBox-Access', 'Access-Control-Allow-Methods': 'GET, POST, PATCH, OPTIONS' });
+        res.writeHead(204, { 'Access-Control-Allow-Headers': 'Content-Type, X-GPTBox-Access', 'Access-Control-Allow-Methods': 'GET, POST, PATCH, OPTIONS' });
         res.end();
         return;
       }
-      const value = req.headers['x-omnibox-access'];
+      const value = req.headers['x-gptbox-access'] ?? req.headers['x-omnibox-access'];
       if (typeof value !== 'string' || !/^[0-9a-f]{64}$/.test(value) || !timingSafeEqual(Buffer.from(value), Buffer.from(this.token)))
         return json(res, 401, { error: 'unauthorized' });
       const url = new URL(req.url ?? '/', 'http://' + authority), path = url.pathname;

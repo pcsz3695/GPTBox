@@ -5,9 +5,9 @@
   "version": "0.1.0",
   "identifier": "dev.omnibox.desktop",
   "build": {
-    "beforeDevCommand": "npm --workspace @omnibox/workbench run dev",
+    "beforeDevCommand": "npm --workspace @gptbox/workbench run dev",
     "devUrl": "http://127.0.0.1:5173",
-    "beforeBuildCommand": "npm --workspace @omnibox/core run build && npm --workspace @omnibox/desktop run prepare-sidecar && npm exec --workspace @omnibox/desktop -- node src-tauri/prepare-node-runtime.mjs && npm --workspace @omnibox/workbench run build",
+    "beforeBuildCommand": "npm --workspace @gptbox/core run build && npm --workspace @gptbox/desktop run prepare-sidecar && npm exec --workspace @gptbox/desktop -- node src-tauri/prepare-node-runtime.mjs && npm --workspace @gptbox/workbench run build",
     "frontendDist": "../../workbench/dist"
   },
   "app": {

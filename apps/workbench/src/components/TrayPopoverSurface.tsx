@@ -1,6 +1,6 @@
 import '../styles/tray-popover.css';
 import React, { useEffect, useMemo, useState } from 'react';
-import type { HostId, OmniBoxStateSnapshot, QuotaSnapshot, QuotaWindow, UsageLedgerRecord } from '@omnibox/shared';
+import type { HostId, GPTBoxStateSnapshot, QuotaSnapshot, QuotaWindow, UsageLedgerRecord } from '@gptbox/shared';
 import {
   formatPlanTier,
   formatRemainingPercent,
@@ -16,7 +16,7 @@ import {
 import { hideCurrentTauriWindow } from '../lib/tauriBridge';
 import { useDisplayClock } from '../lib/useDisplayClock';
 import type { HostRestartFeedback, HostRestartProgress } from '../views/OverviewHostsView';
-import type { LedgerSummaryResponse, LedgerTableSummary, TrayLedgerSummaries } from '../api/omniboxClient';
+import type { LedgerSummaryResponse, LedgerTableSummary, TrayLedgerSummaries } from '../api/gptboxClient';
 import { ModelProviderIcon } from './ModelProviderIcon';
 import { computeQuotaPaceDisplay } from './QuotaWindowRow';
 
@@ -382,7 +382,7 @@ const MenuMeterBar: React.FC<{ window?: QuotaWindow; stale?: boolean }> = ({ win
 export interface TrayPopoverSurfaceProps {
   tab?: TrayTabKey | string;
   onTabChange?: (tab: ActiveTrayTabKey) => void;
-  stateSnapshot: OmniBoxStateSnapshot;
+  stateSnapshot: GPTBoxStateSnapshot;
   ledgerRecords?: UsageLedgerRecord[] | null;
   ledgerSummaries?: TrayLedgerSummaries | null;
   fetchPeriodSummary?: (period: TrayPeriod, signal?: AbortSignal) => Promise<LedgerSummaryResponse | null>;
@@ -679,7 +679,7 @@ export const TrayPopoverSurface: React.FC<TrayPopoverSurfaceProps> = ({
 
   const openTarget = (view: 'overview' | 'ledger', section: 'quota' | 'usage') => {
     try {
-      window.localStorage.setItem('omnibox.workbenchSection', section);
+      window.localStorage.setItem('gptbox.workbenchSection', section);
     } catch {
       // Ignore storage errors in restricted webviews.
     }

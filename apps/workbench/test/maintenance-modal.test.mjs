@@ -36,9 +36,12 @@ const scanBody = {
     { id: 'cookies', title: 'Cookies 与站点存储', bytes: 128, protected: true },
     { id: 'session-db', title: '主会话数据库', bytes: 256, protected: true },
     { id: 'oauth', title: 'OAuth / Auth 凭证', bytes: 64, protected: true },
-    { id: 'omnibox-state', title: 'OmniBox 状态目录', bytes: 32, protected: true },
+    { id: 'gptbox-state', title: 'GPTBox 状态与账本', bytes: 32, protected: true },
   ],
-  snapshots: [{ id: 'OmniBox-cleanup-9', at: '2026-12-06T00:00:00.000Z', totalBytes: 100, fileCount: 1, categories: ['Cache'], restorable: true }],
+  snapshots: [
+    { id: 'private-cleanup-9', at: '2026-12-06T19:41:27.000Z', totalBytes: 100, fileCount: 1, categories: ['Cache'], restorable: true },
+    { id: 'private-cleanup-8', at: 'invalid', totalBytes: 50, fileCount: 1, categories: ['Cache'], restorable: false },
+  ],
   composition: { releasableCacheBytes: 2048, slimmableLogBytes: 512, protectedBytes: 4576 },
   releasableBytes: 2560,
 };
@@ -61,7 +64,7 @@ function harness() {
       return new win.Response(JSON.stringify({ ...scanBody, retentionDays: Number(request.searchParams.get('retentionDays') ?? 7) }), { headers: { 'Content-Type': 'application/json' } });
     }
     if (request.pathname.endsWith('/maintenance/clean')) {
-      return new win.Response(JSON.stringify({ ok: true, dryRun: false, freedBytes: 2048, snapshotId: 'OmniBox-cleanup-10', categories: body.categories, moved: 1, archivedDatabases: [] }), { headers: { 'Content-Type': 'application/json' } });
+      return new win.Response(JSON.stringify({ ok: true, dryRun: false, freedBytes: 2048, snapshotId: 'private-cleanup-10', categories: body.categories, moved: 1, archivedDatabases: [] }), { headers: { 'Content-Type': 'application/json' } });
     }
     if (request.pathname.endsWith('/maintenance/undo')) {
       return new win.Response(JSON.stringify({ ok: true, snapshotId: body.snapshotId, restored: 1 }), { headers: { 'Content-Type': 'application/json' } });
@@ -116,6 +119,13 @@ test('settings exposes storage summary and the maintenance dialog can clean, und
     assert.match(h.win.document.body.textContent, /受保护核心数据/);
     assert.match(h.win.document.body.textContent, /页面缓存/);
     assert.match(h.win.document.body.textContent, /只读/);
+    const snapshots = h.win.document.querySelectorAll('.gb-maint-snapshots li');
+    assert.equal(snapshots.length, 2);
+    const localTime = new Date(scanBody.snapshots[0].at).toLocaleString('zh-CN', { dateStyle: 'medium', timeStyle: 'medium', hourCycle: 'h23' });
+    assert.equal(snapshots[0].querySelector('strong').textContent, localTime);
+    assert.equal(snapshots[1].querySelector('strong').textContent, '快照时间未知');
+    assert.equal(snapshots[1].querySelector('button').disabled, true);
+    assert.doesNotMatch(h.win.document.body.innerHTML, /private-cleanup-/);
     await h.act(async () => h.button('30 天').click());
     await h.act(async () => { await pause(); });
     assert.ok(h.requests.some(request => request.path.endsWith('/maintenance/scan') && request.search.includes('retentionDays=30')));
@@ -127,12 +137,13 @@ test('settings exposes storage summary and the maintenance dialog can clean, und
     assert.equal(clean.body.retentionDays, 30);
     await h.act(async () => h.button('一键撤回还原').click());
     await h.act(async () => { await pause(); });
-    assert.equal(h.requests.find(request => request.path.endsWith('/maintenance/undo')).body.snapshotId, 'OmniBox-cleanup-9');
+    assert.equal(h.requests.find(request => request.path.endsWith('/maintenance/undo')).body.snapshotId, scanBody.snapshots[0].id);
     await h.act(async () => h.button('彻底删除快照').click());
+    assert.equal(h.requests.some(request => request.path.endsWith('/maintenance/purge')), false);
     await h.act(async () => h.button('确认彻底删除').click());
     await h.act(async () => { await pause(); });
     const purge = h.requests.find(request => request.path.endsWith('/maintenance/purge'));
-    assert.equal(purge.body.snapshotId, 'OmniBox-cleanup-9');
+    assert.equal(purge.body.snapshotId, scanBody.snapshots[0].id);
     assert.equal(purge.body.confirmed, true);
   } finally {
     await h.close();

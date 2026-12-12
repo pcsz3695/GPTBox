@@ -31,7 +31,7 @@ function pageFixture(host, url, markup) {
     close() { this.emit('disconnected'); }
   }
   page.options = {
-    appPath, profileDir: '/nonexistent-omnibox-fixture-profile', createClient: () => new Socket(),
+    appPath, profileDir: '/nonexistent-gptbox-fixture-profile', createClient: () => new Socket(),
     io: { platform: 'darwin', readFile: async () => '9222\n/devtools/browser/test\n',
       inspectBundle: async () => ({ version: 'fixture', legacyPatch: false }),
       exec: async (file, args) => ({ stdout: file.endsWith('lsof') ? 'p1\nn127.0.0.1:9222' : file === '/bin/ps' ? appPath + '/Contents/MacOS/' + profile.displayName : args.includes('-dv') ? 'TeamIdentifier=' + profile.teamId : '' }),
@@ -54,7 +54,7 @@ test('only Codex is connected while legacy API settings stay compatible', async 
   t.after(async () => { await server.close(); store.close(); page.dom.window.close(); });
   const { port, token } = await server.start();
   const request = (path, patch) => fetch('http://127.0.0.1:' + port + path, {
-    method: patch ? 'PATCH' : 'GET', headers: { 'x-omnibox-access': token, 'content-type': 'application/json' },
+    method: patch ? 'PATCH' : 'GET', headers: { 'x-gptbox-access': token, 'content-type': 'application/json' },
     body: patch ? JSON.stringify(patch) : undefined,
   });
   const settings = async patch => { const response = await request(P.SETTINGS, patch); assert.equal(response.status, 200); };
@@ -64,7 +64,7 @@ test('only Codex is connected while legacy API settings stay compatible', async 
   const status = await (await request(P.CDP_STATUS)).json();
   assert.deepEqual(status.hudMetrics.map(m => m.host), ['codex']);
   assert.equal(status.hudMetrics[0].availability, 'new_chat');
-  const shadow = () => page.dom.window.document.querySelector('[data-omnibox-hud]')?.shadowRoot;
+  const shadow = () => page.dom.window.document.querySelector('[data-gptbox-hud]')?.shadowRoot;
   assert.equal(shadow().querySelectorAll('button.capsule').length, 3);
   assert.equal(shadow().querySelectorAll('.hud-popover[role="dialog"]').length, 3);
   assert.equal(shadow().querySelector('.hud-turn-text').textContent, '新对话');
@@ -87,10 +87,10 @@ test('only Codex is connected while legacy API settings stay compatible', async 
   await runtime.configure('zh-CN', true);
   assert.equal(shadow().querySelector('.hud-turn-text').textContent, '新对话');
   assert.equal(page.dom.window.document.querySelector('button').textContent, 'Settings');
-  assert.equal(page.dom.window.__OMNIBOX_I18N_V1__, undefined);
-  assert.ok(!page.bindings.includes('__omniboxI18nChanged'));
-  assert.ok([...page.scripts.values()].every(script => !script.includes('omniboxI18nEngine')));
-  assert.ok(page.evaluations.every(script => !script.includes('const workspaces = []') && !script.startsWith('globalThis.__OMNIBOX_I18N_V1__?.setMode')));
+  assert.equal(page.dom.window.__GPTBOX_I18N_V1__, undefined);
+  assert.ok(!page.bindings.includes('__gptboxI18nChanged'));
+  assert.ok([...page.scripts.values()].every(script => !script.includes('gptboxI18nEngine')));
+  assert.ok(page.evaluations.every(script => !script.includes('const workspaces = []') && !script.startsWith('globalThis.__GPTBOX_I18N_V1__?.setMode')));
   for (const host of ['antigravity', 'cursor-grok']) {
     const input = { host, installed: true, running: true, cdpConnected: false };
     assert.equal(runtime.connection(input), input);
@@ -113,7 +113,7 @@ test('blank Codex pages stay on 新对话, and a thread switch discards a late r
   const manager = runtime.managers.get('codex');
   t.after(async () => { release?.(null); await runtime.close(); page.dom.window.close(); });
   await manager.tryConnect();
-  const api = page.dom.window.__OMNIBOX_HUD_V1__;
+  const api = page.dom.window.__GPTBOX_HUD_V1__;
   await runtime.sample();
   assert.deepEqual(calls, [], 'a blank page must not ask the Codex reader for a session');
   const old = [...api.instances.values()][0];
@@ -177,7 +177,7 @@ test('a HUD-rejected metrics packet does not stick its fingerprint', async t => 
   }, { codex: page.options });
   t.after(async () => { await runtime.close(); page.dom.window.close(); });
   await runtime.managers.get('codex').tryConnect();
-  const inst = [...page.dom.window.__OMNIBOX_HUD_V1__.instances.values()][0];
+  const inst = [...page.dom.window.__GPTBOX_HUD_V1__.instances.values()][0];
   inst.conversationId = '';
   const calls = () => page.evaluations.filter(script => script.includes('applyMetrics')).length;
   const before = calls();
@@ -196,7 +196,7 @@ test('Codex native routes push exact live session metrics without enabling i18n'
     ['app://-/index.html#/thread/named', 'named'],
     ['app://-/index.html?initialRoute=%2Fthread%2Fnamed', 'named'],
   ]) await t.test(route, async t => {
-    const home = await mkdtemp(join(tmpdir(), 'omnibox-codex-route-'));
+    const home = await mkdtemp(join(tmpdir(), 'gptbox-codex-route-'));
     await mkdir(join(home, 'sessions'));
     const epoch = 1700000000000;
     let now = epoch + 5000;
@@ -207,7 +207,7 @@ test('Codex native routes push exact live session metrics without enabling i18n'
     const runtime = new CdpOrchestrator({ codex: (id, slot) => adapter.hudMetrics(id, slot, store), antigravity: async () => null }, { codex: page.options });
     t.after(async () => { await runtime.close(); await adapter.close(); store.close(); page.dom.window.close(); await rm(home, { recursive: true, force: true }); });
     await runtime.managers.get('codex').tryConnect();
-    const api = page.dom.window.__OMNIBOX_HUD_V1__, instance = [...api.instances.values()][0];
+    const api = page.dom.window.__GPTBOX_HUD_V1__, instance = [...api.instances.values()][0];
     assert.ok(instance);
     await runtime.sample();
     assert.equal(runtime.status().hudMetrics.length, 1);
@@ -241,7 +241,7 @@ test('Codex native routes push exact live session metrics without enabling i18n'
     assert.equal(current.activity, 'idle'); assert.equal(current.detail.tokens.output, 30);
     assert.equal(instance.shadow.querySelector('.hud-tok-total').textContent, '180 tok');
     assert.equal(page.dom.window.document.querySelector('button').textContent, 'Settings');
-    assert.equal(page.dom.window.__OMNIBOX_I18N_V1__, undefined);
+    assert.equal(page.dom.window.__GPTBOX_I18N_V1__, undefined);
     assert.equal(HOSTS.codex.i18n, false);
     assert.match(instance.shadow.querySelector('[role="toolbar"]').textContent, /\p{Script=Han}/u);
     page.dom.reconfigure({ url: 'app://-/index.html#/thread/unknown' }); api.sync();
@@ -265,7 +265,7 @@ test('ChatGPT cloud chat stays unmounted, and a blank Codex mode shows 新对话
   }, { codex: page.options });
   t.after(async () => { await runtime.close(); page.dom.window.close(); });
   await runtime.managers.get('codex').tryConnect();
-  const api = page.dom.window.__OMNIBOX_HUD_V1__;
+  const api = page.dom.window.__GPTBOX_HUD_V1__;
   await runtime.sample();
   assert.equal(api.instances.size, 0);
   assert.equal(runtime.status().hudMetrics.length, 0);
@@ -289,7 +289,7 @@ test('Codex preserves adaptive polling and accepted-packet deduplication through
   const runtime = new CdpOrchestrator({ codex: async () => current }, { codex: page.options });
   t.after(async () => { await runtime.close(); page.dom.window.close(); });
   await runtime.managers.get('codex').tryConnect();
-  const pushes = () => page.evaluations.filter(s => s.startsWith('globalThis.__OMNIBOX_HUD_V1__?.applyMetrics')).length;
+  const pushes = () => page.evaluations.filter(s => s.startsWith('globalThis.__GPTBOX_HUD_V1__?.applyMetrics')).length;
   assert.equal(runtime.pollDelayMs(), 1000);
   await runtime.sample();
   assert.equal(runtime.pollDelayMs(), 250);
@@ -332,13 +332,13 @@ test('blank Work retries rejected new-chat packets and HUD disable discards an i
   assert.equal(attempts, 2);
   assert.equal(runtime.status().hudMetrics[0].availability, 'new_chat');
   page.dom.window.document.querySelector('main').setAttribute('data-thread-id', 'named');
-  page.dom.window.__OMNIBOX_HUD_V1__.sync();
+  page.dom.window.__GPTBOX_HUD_V1__.sync();
   const pending = runtime.sample();
   await runtime.configure('zh-CN', false);
   release({ host: 'codex', conversationId: 'named', activity: 'idle', turnCount: 1, totalTokens: 999 });
   await pending;
   assert.deepEqual(runtime.status().hudMetrics, []);
-  assert.equal(page.dom.window.document.querySelector('[data-omnibox-hud]'), null);
+  assert.equal(page.dom.window.document.querySelector('[data-gptbox-hud]'), null);
 });
 
 test('an approval-only DOM report overrides backend streaming and freezes the HUD', async t => {
@@ -347,8 +347,8 @@ test('an approval-only DOM report overrides backend streaming and freezes the HU
     totalTokens: 10, currentTurnDurationSec: 5, detail: { modelDurationSec: 5, toolDurationSec: 0, tokens: {} } }) }, { codex: page.options });
   t.after(async () => { await runtime.close(); page.dom.window.close(); });
   await runtime.managers.get('codex').tryConnect();
-  const inst = [...page.dom.window.__OMNIBOX_HUD_V1__.instances.values()][0];
-  page.dom.window.__omniboxHudBridge(JSON.stringify({ host: 'codex', slots: [{ paneSlotId: inst.slotId, conversationId: 'named', bindingId: inst.bindingId, waitingApproval: true }] }));
+  const inst = [...page.dom.window.__GPTBOX_HUD_V1__.instances.values()][0];
+  page.dom.window.__gptboxHudBridge(JSON.stringify({ host: 'codex', slots: [{ paneSlotId: inst.slotId, conversationId: 'named', bindingId: inst.bindingId, waitingApproval: true }] }));
   await runtime.sample();
   assert.equal(runtime.status().hudMetrics[0].activity, 'waiting_approval');
   assert.equal(inst.turnClockTimer, 0);

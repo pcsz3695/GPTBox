@@ -1,5 +1,5 @@
 {
-  "name": "@omnibox/workbench",
+  "name": "@gptbox/workbench",
   "version": "0.1.0",
   "private": true,
   "type": "module",
@@ -12,7 +12,7 @@
     "test": "node --experimental-strip-types --test test/*.test.mjs"
   },
   "dependencies": {
-    "@omnibox/shared": "*",
+    "@gptbox/shared": "*",
     "react": "^19.0.0",
     "react-dom": "^19.0.0"
   },

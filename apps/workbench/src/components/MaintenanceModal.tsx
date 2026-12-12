@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
-import type { MaintenanceScanResult } from '@omnibox/shared';
-import type { OmniBoxApiClient } from '../api/omniboxClient';
+import type { MaintenanceScanResult } from '@gptbox/shared';
+import type { GPTBoxApiClient } from '../api/gptboxClient';
 import { useModalFocusTrap } from '../lib/useModalFocusTrap';
 
 export function formatMaintenanceBytes(bytes: number): string {
@@ -12,7 +12,7 @@ export function formatMaintenanceBytes(bytes: number): string {
 }
 
 export interface MaintenanceModalProps {
-  client: OmniBoxApiClient;
+  client: GPTBoxApiClient;
   onClose: () => void;
 }
 
@@ -21,6 +21,13 @@ const PRESETS = [
   { days: 30, label: '30 天' },
   { days: 0, label: '全部' },
 ] as const;
+
+const snapshotTime = new Intl.DateTimeFormat('zh-CN', { dateStyle: 'medium', timeStyle: 'medium', hourCycle: 'h23' });
+
+function snapshotLabel(at: string): string {
+  const timestamp = Date.parse(at);
+  return Number.isFinite(timestamp) ? snapshotTime.format(timestamp) : '快照时间未知';
+}
 
 export const MaintenanceModal: React.FC<MaintenanceModalProps> = ({ client, onClose }) => {
   const [retention, setRetention] = useState(7);
@@ -181,7 +188,7 @@ export const MaintenanceModal: React.FC<MaintenanceModalProps> = ({ client, onCl
           {(scan?.snapshots ?? []).map(snapshot => (
             <li key={snapshot.id}>
               <span>
-                <strong>{snapshot.id}</strong>
+                <strong>{snapshotLabel(snapshot.at)}</strong>
                 <small>{formatMaintenanceBytes(snapshot.totalBytes)} · {snapshot.restorable ? '可撤回' : '已还原或不可撤回'}</small>
               </span>
               <span className="gb-maint-snapshot-actions">

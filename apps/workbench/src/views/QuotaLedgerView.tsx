@@ -1,10 +1,10 @@
-import { collectLedgerEvents } from '../api/omniboxClient';
+import { collectLedgerEvents } from '../api/gptboxClient';
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { CSSProperties, MouseEvent as ReactMouseEvent, ReactNode } from 'react';
-import type { HostId, UsageEventsPage, UsageLedgerRecord } from '@omnibox/shared';
-import type { LedgerEventsQuery, LedgerModelEffortRow, LedgerTableSummary } from '../api/omniboxClient';
+import type { HostId, UsageEventsPage, UsageLedgerRecord } from '@gptbox/shared';
+import type { LedgerEventsQuery, LedgerModelEffortRow, LedgerTableSummary } from '../api/gptboxClient';
 import { CopyModelIdButton } from '../components/ModelProviderIcon';
-import { RequestLogModal, effortLabel } from '../components/RequestLogModal';
+import { OUTPUT_SPEED_HINT, RequestLogModal, effortLabel, outputSpeedSample } from '../components/RequestLogModal';
 
 export type UsageWindowRange = 'today' | '7d' | '30d' | 'all' | 'custom';
 export type UsageClientSourceFilter = 'all' | 'cli' | 'desktop';
@@ -166,7 +166,7 @@ function formatUsdExact(value: number | null, masked = false): string {
 }
 
 function formatTps(value: number | null): string {
-  if (value == null || !Number.isFinite(value)) return '—';
+  if (value == null || !Number.isFinite(value) || value <= 0) return '—';
   return `${value.toFixed(1)} tok/s`;
 }
 
@@ -276,8 +276,6 @@ function blankModel(): ModelAgg {
 }
 
 function mergeModel(current: ModelAgg, extra: ModelAgg): ModelAgg {
-  const left = current.tps != null ? (current.tpsWeight || current.output || 1) : 0;
-  const right = extra.tps != null ? (extra.tpsWeight || extra.output || 1) : 0;
   current.requests += extra.requests;
   current.tokens += extra.tokens;
   current.input += extra.input;
@@ -286,9 +284,10 @@ function mergeModel(current: ModelAgg, extra: ModelAgg): ModelAgg {
   current.output += extra.output;
   current.unpriced += extra.unpriced;
   if (extra.usd != null) current.usd = (current.usd ?? 0) + extra.usd;
-  if (left + right > 0) {
-    current.tps = ((current.tps ?? 0) * left + (extra.tps ?? 0) * right) / (left + right);
-    current.tpsWeight = left + right;
+  if (extra.tps != null && extra.tps > 0 && extra.tpsWeight > 0) {
+    const previousSeconds = current.tps ? current.tpsWeight / current.tps : 0;
+    current.tpsWeight += extra.tpsWeight;
+    current.tps = current.tpsWeight / (previousSeconds + extra.tpsWeight / extra.tps);
   }
   return current;
 }
@@ -527,7 +526,9 @@ function rowToModel(item: Record<string, unknown>): ModelAgg | null {
   const usdRaw = item.estimatedUsd ?? item.estimated_usd ?? item.usd;
   const usd = usdRaw == null ? null : num(usdRaw);
   const tokens = direct != null && direct > 0 ? direct : summed;
-  const tps = num(item.avgTps ?? item.avgOutputTps ?? item.avg_output_tps ?? item.medianOutputTps ?? item.outputTps ?? item.tokensPerSecond);
+  const tps = num(item.weightedAvgTps ?? item.avgTps ?? item.avgOutputTps ?? item.avg_output_tps ?? item.outputTps ?? item.tokensPerSecond);
+  const measured = num(item.speedOutputTokens ?? output) ?? 0;
+  const timed = tps != null && tps > 0 && measured > 0 && num(item.tpsSamples) !== 0;
   return {
     model,
     modelId: model,
@@ -539,8 +540,8 @@ function rowToModel(item: Record<string, unknown>): ModelAgg | null {
     cacheRead,
     cacheWrite,
     output,
-    tps: tps != null && tps >= 0 ? tps : null,
-    tpsWeight: tps != null && tps >= 0 ? Math.max(output, 1) : 0,
+    tps: timed ? tps : null,
+    tpsWeight: timed ? measured : 0,
   };
 }
 
@@ -568,7 +569,7 @@ function aggregateModels(records: UsageLedgerRecord[]): ModelAgg[] {
     const model = record?.model || 'unknown';
     const tokens = record?.tokens;
     const output = tokens?.output || 0;
-    const tps = typeof record?.tokensPerSecond === 'number' && Number.isFinite(record.tokensPerSecond) ? record.tokensPerSecond : null;
+    const sample = outputSpeedSample(record);
     const extra: ModelAgg = {
       model,
       modelId: model,
@@ -580,8 +581,8 @@ function aggregateModels(records: UsageLedgerRecord[]): ModelAgg[] {
       cacheRead: tokens?.cacheRead || 0,
       cacheWrite: tokens?.cacheWrite || 0,
       output,
-      tps,
-      tpsWeight: tps != null && output > 0 ? output : 0,
+      tps: sample?.tps ?? null,
+      tpsWeight: sample?.output ?? 0,
     };
     map.set(model, mergeModel(map.get(model) ?? { ...blankModel(), model }, extra));
   }
@@ -608,7 +609,7 @@ function effortModels(rows: readonly LedgerModelEffortRow[] | undefined, host: H
         cacheRead: row.cacheRead,
         cacheWrite: row.cacheWrite,
         output: row.output,
-        tps: row.avgTps != null && row.avgTps >= 0 ? row.avgTps : null,
+        tps: row.tpsSamples !== 0 && row.avgTps != null && Number.isFinite(row.avgTps) && row.avgTps > 0 ? row.avgTps : null,
         tpsWeight: row.output,
       } satisfies ModelAgg;
     })
@@ -723,21 +724,23 @@ function hitRatio(totals: Totals, summary: LedgerTableSummary | null): number | 
   return (totals.cacheRead / denom) * 100;
 }
 
-function weightedTps(records: UsageLedgerRecord[], summary: LedgerTableSummary | null): number | null {
-  const loose = summary as any;
-  const explicit = num(loose?.weightedAvgTps ?? loose?.weighted_avg_tps ?? loose?.avgOutputTps ?? summary?.medianTps);
-  if (explicit != null && explicit >= 0) return explicit;
-  let weighted = 0;
-  let weight = 0;
-  for (const record of records) {
-    const tps = record?.tokensPerSecond;
-    const output = record?.tokens?.output || 0;
-    if (typeof tps === 'number' && Number.isFinite(tps) && tps >= 0 && output > 0) {
-      weighted += tps * output;
-      weight += output;
-    }
+function outputSpeed(records: UsageLedgerRecord[], summary: LedgerTableSummary | null) {
+  // Summary responses may include just one page of rows. Only the older
+  // array-only response can be aggregated locally for the complete window.
+  if (summary) {
+    const rate = num(summary.weightedAvgTps);
+    const tpsSamples = summary.tpsSamples == null ? null : count(summary.tpsSamples);
+    return { tps: tpsSamples !== 0 && rate != null && rate > 0 ? rate : null, tpsSamples };
   }
-  return weight > 0 ? weighted / weight : null;
+  let output = 0, seconds = 0, tpsSamples = 0;
+  for (const record of records) {
+    const sample = outputSpeedSample(record);
+    if (!sample) continue;
+    output += sample.output;
+    seconds += sample.seconds;
+    tpsSamples++;
+  }
+  return { tps: seconds > 0 ? output / seconds : null, tpsSamples };
 }
 
 function buttonStyle(disabled = false): CSSProperties {
@@ -1052,7 +1055,7 @@ function ModelUsageRow({
       >
         <span>
           {formatInt(model.requests)} 次请求 · Token 占比 {shareText(model.tokens, pct)}
-          {model.tps != null ? ` · ${model.tps.toFixed(1)} tok/s` : ''}
+          {' · '}<span title={OUTPUT_SPEED_HINT}>{formatTps(model.tps)}</span>
         </span>
         <span>{formatCompactTokens(model.tokens)} Token</span>
       </div>
@@ -1291,9 +1294,10 @@ export function QuotaLedgerView({
       (ledgerRecords ?? []).filter(
         (record) =>
           record?.host === lockedHost &&
+          (includeSubagents || !record.isSubagent) &&
           (clientSource === 'all' || record?.clientSource === clientSource),
       ),
-    [ledgerRecords, clientSource],
+    [ledgerRecords, clientSource, includeSubagents],
   );
   const rangedRecords = useMemo(
     () => scopedRecords.filter((record) => inRange(record?.startedAtMs, range, now, activeCustom)),
@@ -1350,7 +1354,7 @@ export function QuotaLedgerView({
       series,
       models,
       hit: hitRatio(totals, ledgerSummary),
-      tps: weightedTps(rangedRecords, ledgerSummary),
+      ...outputSpeed(rangedRecords, ledgerSummary),
     };
   }, [ledgerSummary, rangedRecords, scopedRecords, range, now, modelView, activeCustom]);
 
@@ -1465,7 +1469,7 @@ export function QuotaLedgerView({
           t?.cacheWrite || 0,
           t?.output || 0,
           tot,
-          rec.tokensPerSecond == null ? '' : rec.tokensPerSecond.toFixed(1),
+          outputSpeedSample(rec)?.tps.toFixed(1) ?? '',
           csvUsd(rec.estimatedUsd, privacyMasked),
           rec.estimatedUsd == null ? 'unpriced' : 'priced',
           privacyMasked ? '•••' : rec.conversationId,
@@ -1518,18 +1522,12 @@ export function QuotaLedgerView({
     [analytics.series],
   );
 
-  const tpsSamples = useMemo(() => {
-    const loose = ledgerSummary as any;
-    const explicit = count(loose?.tpsSamples ?? loose?.tps_samples);
-    if (explicit > 0) return explicit;
-    return rangedRecords.filter(
-      (record) =>
-        typeof record?.tokensPerSecond === 'number' &&
-        Number.isFinite(record.tokensPerSecond) &&
-        record.tokensPerSecond >= 0 &&
-        (record.tokens?.output || 0) > 0,
-    ).length;
-  }, [ledgerSummary, rangedRecords]);
+  const speedCaption = analytics.tps == null
+    ? (analytics.tpsSamples ? '暂无汇总速率' : '暂无有效计时样本')
+    : analytics.tpsSamples == null ? '加权均值' : `加权均值 · ${formatInt(analytics.tpsSamples)} 次`;
+  const speedTitle = analytics.tps == null
+    ? `${speedCaption}。${OUTPUT_SPEED_HINT}`
+    : `有效输出 Token 总数除以对应的总耗时。${OUTPUT_SPEED_HINT}`;
 
   return (
     <div className="gb-page gb-usage view-container" style={{ display: 'flex', flexDirection: 'column', gap: 12, minWidth: 0 }}>
@@ -1762,11 +1760,11 @@ export function QuotaLedgerView({
                   : '当前时段暂无调用'}
               </span>
             </div>
-            <div className="gb-subcard" title={tpsSamples > 0 ? `基于 ${formatInt(tpsSamples)} 次有效流式回复加权计算` : '暂无耗时样本'} style={{ background: 'var(--bg-subcard, #f7f7f9)', border: '0.5px solid var(--border-subtle, #e6e6ea)', borderRadius: 10, padding: '10px 12px', minWidth: 0 }}>
+            <div className="gb-subcard" title={speedTitle} style={{ background: 'var(--bg-subcard, #f7f7f9)', border: '0.5px solid var(--border-subtle, #e6e6ea)', borderRadius: 10, padding: '10px 12px', minWidth: 0 }}>
               <div style={{ color: 'var(--text-secondary, #6e6e73)', fontSize: 11, fontWeight: 600 }}>输出速率</div>
               <strong style={{ display: 'block', marginTop: 4, fontSize: 20, fontVariantNumeric: 'tabular-nums', letterSpacing: '-0.03em', whiteSpace: 'nowrap' }}>{formatTps(analytics.tps)}</strong>
               <span style={{ display: 'block', marginTop: 2, color: 'var(--text-secondary, #6e6e73)', fontSize: 11, fontVariantNumeric: 'tabular-nums' }}>
-                {tpsSamples > 0 ? `加权均值 · ${formatInt(tpsSamples)} 次` : '暂无耗时样本'}
+                {speedCaption}
               </span>
             </div>
           </div>

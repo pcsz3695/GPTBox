@@ -4,12 +4,12 @@ import {
   maskAccountLabel,
   type HostConnectionState,
   type HostId,
-  type OmniBoxStateSnapshot,
+  type GPTBoxStateSnapshot,
   type QuotaSnapshot,
   type QuotaWindow,
   type UsageLedgerRecord,
-} from '@omnibox/shared';
-import type { LedgerTableSummary } from '../api/omniboxClient';
+} from '@gptbox/shared';
+import type { LedgerTableSummary } from '../api/gptboxClient';
 import { computeQuotaPaceDisplay } from '../components/QuotaWindowRow';
 import { CopyModelIdButton, copyText, ModelProviderIcon } from '../components/ModelProviderIcon';
 import { formatPlanTier, formatQuotaStatus, maskDiagnosticText, type PlanTierTone } from '../lib/privacyMask';
@@ -28,7 +28,7 @@ export interface HostRestartFeedback {
 }
 
 export interface OverviewHostsViewProps {
-  stateSnapshot: OmniBoxStateSnapshot;
+  stateSnapshot: GPTBoxStateSnapshot;
   selectedHost?: HostId | 'all';
   ledgerSummary: LedgerTableSummary | null;
   ledgerRecords: UsageLedgerRecord[];

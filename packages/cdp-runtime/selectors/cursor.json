@@ -1,7 +1,7 @@
 {
   "host": "cursor-grok",
   "bundleId": "com.todesktop.230313mzl4w4u92",
-  "worldName": "OMNIBOX-isolated-v1",
+  "worldName": "GPTBOX-isolated-v1",
   "blockedPath": "(?:^|[/#?=&])(?:oauth|auth|login|sign-?in|onboarding|api|preview|browser)(?:[/#?=&]|$)",
   "allowedPath": "^(?:/$|/index[.]html$|/(?:c|composer|agents?)(?:/|$)|/(?:.*?/)?workbench(?:-dev)?[.]html$)",
   "pageOrigin": "vscode-file://vscode-app",

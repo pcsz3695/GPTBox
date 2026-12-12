@@ -1,4 +1,5 @@
 import { existsSync } from 'node:fs';
+import { sessionIdsMatch } from './adapters/codex/sessions.ts';
 import { loadRuntimeScripts } from '../../cdp-runtime/src/assets.ts';
 import type { AntigravityLocale, CdpRuntimeStatus, HostConnectionState, HudMetricsPayload } from '../../shared/src/index.ts';
 import { HOSTS, type ElectronHostId } from '../../cdp-runtime/src/hosts.ts';
@@ -71,6 +72,10 @@ function buildReadyMetrics(slot: Slot, sequence: number): HudMetricsPayload & { 
   };
 }
 
+function unavailableMetrics(slot: Slot): HudMetricsPayload {
+  return { ...buildReadyMetrics(slot, slot.sequence), conversationId: slot.id, availability: 'unavailable' };
+}
+
 const ACTIVE_POLL_MS = 250;
 const IDLE_POLL_MS = 1000;
 const STREAM_TAIL_MS = 15_000;
@@ -123,11 +128,17 @@ function readDomHint(slot: { modelId?: unknown; modelCapacity?: unknown; isStrea
 function applyDomHint(packet: HudMetricsPayload, dom?: DomHint): HudMetricsPayload {
   if (!dom) return packet;
   const live = !['new_chat', 'cached', 'remote_stale', 'loading', 'unavailable'].includes(packet.availability || 'ready');
-  if (!live) return { ...packet, activity: 'idle', activeSubagents: 0, isStreaming: false, isSubagentRunning: false, activityPhase: 'idle' } as HudMetricsPayload;
+  if (!live) return { ...packet, activity: 'idle', activeSubagents: 0, runningSubagentCount: 0, isStreaming: false, isSubagentRunning: false, activityPhase: 'idle' } as HudMetricsPayload;
+  // Codex reports the direct children of this thread. DOM cards can be duplicated
+  // or remain mounted after completion, so even a confirmed zero takes precedence.
+  const hasCensus = packet.host === 'codex' && Number.isSafeInteger(packet.subagentCount)
+    && Number.isSafeInteger(packet.activeSubagents) && packet.activeSubagents >= 0;
+  const activeSubagents = hasCensus ? packet.activeSubagents
+    : Math.max(packet.activeSubagents || 0, dom.runningSubagentCount ?? (dom.isSubagentRunning ? 1 : 0));
   let activity = packet.activity;
   if (dom.waitingApproval) activity = 'waiting_approval';
   else if (live && dom.isStreaming) activity = dom.activityPhase === 'executing' ? 'running' : 'streaming';
-  else if (live && dom.isSubagentRunning && activity === 'idle') activity = 'running';
+  else if (!hasCensus && activeSubagents > 0 && activity === 'idle') activity = 'running';
   return {
     ...packet,
     activity,
@@ -135,10 +146,10 @@ function applyDomHint(packet: HudMetricsPayload, dom?: DomHint): HudMetricsPaylo
     ...(dom.modelCapacity ? { modelCapacity: dom.modelCapacity } : {}),
     ...(dom.isStreaming !== undefined ? { isStreaming: dom.isStreaming, domIsStreaming: dom.isStreaming } : {}),
     ...(dom.waitingApproval !== undefined ? { waitingApproval: dom.waitingApproval } : {}),
-    activeSubagents: Math.max(packet.activeSubagents || 0, dom.runningSubagentCount || 0, dom.isSubagentRunning ? 1 : 0),
+    activeSubagents,
     ...(dom.activityPhase ? { activityPhase: dom.activityPhase } : {}),
-    ...(dom.isSubagentRunning !== undefined ? { isSubagentRunning: dom.isSubagentRunning } : {}),
-    ...(dom.runningSubagentCount !== undefined ? { runningSubagentCount: dom.runningSubagentCount } : {}),
+    isSubagentRunning: activeSubagents > 0,
+    runningSubagentCount: activeSubagents,
     ...(dom.childConversationIds ? { childConversationIds: dom.childConversationIds } : {}),
     ...(dom.paneKind ? { paneKind: dom.paneKind } : {}),
   };
@@ -282,7 +293,7 @@ export class CdpOrchestrator {
               data &&
               data.host === slot.host &&
               /^[\w-]{1,160}$/.test(data.conversationId) &&
-              (!slot.id || data.conversationId === slot.id),
+              sessionIdsMatch(data.conversationId, slot.id),
             );
             if (!validReal || !data) {
               if (!slot.id && !slot.hadReal) {
@@ -301,8 +312,8 @@ export class CdpOrchestrator {
               }
               if (slot.id) {
                 // The isolated-world renderer accepts unavailable as a distinct empty state.
-                const missing = { ...buildReadyMetrics(slot, slot.sequence), conversationId: slot.id, availability: 'unavailable' } as unknown as HudMetricsPayload;
-                if (await this.pushIfChanged(key, slot, missing)) changed = true;
+                slot.hadReal = false;
+                if (await this.pushIfChanged(key, slot, unavailableMetrics(slot))) changed = true;
               } else if (slot.latest) { await this.clearMetrics(slot); changed = true; }
               continue;
             }
@@ -314,18 +325,21 @@ export class CdpOrchestrator {
             slot.resolvedId = data.conversationId;
             slot.hadReal = true;
             slot.readyPushed = false;
-            const packet = applyDomHint({ ...data, paneSlotId: slot.slot, paneBindingId: slot.bindingId,
+            const packet = applyDomHint({ ...data, conversationId: slot.id, paneSlotId: slot.slot, paneBindingId: slot.bindingId,
               association: 'exact' as const, sessionRevision: slot.revision, metricsSequence: slot.sequence }, slot.dom);
             if (hudPayloadIsActive(packet)) anyActive = true;
             if (await this.pushIfChanged(key, slot, packet)) changed = true;
           } catch {
+            if (!this.current(slot) || this.slots.get(key) !== slot) continue;
             slot.readyPushed = false;
             // Reader errors freeze the last exact snapshot. Navigation/binding changes
             // create a different Slot, so this cannot carry telemetry into another pane.
             if (slot.latest && slot.hadReal && this.current(slot)) {
-              const cached = { ...slot.latest, availability: 'cached', activity: 'idle', activeSubagents: 0,
+              const cached = { ...slot.latest, availability: 'cached', activity: 'idle', activeSubagents: 0, waitingSubagents: 0, waitingForAgent: false, runningSubagentCount: 0,
                 isStreaming: false, domIsStreaming: false, isSubagentRunning: false, activityPhase: 'idle' } as HudMetricsPayload;
               if (await this.pushIfChanged(key, slot, cached).catch(() => false)) changed = true;
+            } else if (slot.id) {
+              if (await this.pushIfChanged(key, slot, unavailableMetrics(slot)).catch(() => false)) changed = true;
             } else if (slot.latest) { await this.clearMetrics(slot).catch(() => {}); changed = true; }
           }
         }
@@ -345,7 +359,7 @@ export class CdpOrchestrator {
     slot.readyPushed = false;
     if (!this.current(slot)) return;
     const packet = { paneSlotId: slot.slot, paneBindingId: slot.bindingId, sessionRevision: slot.revision, metricsSequence: ++slot.sequence };
-    await this.managers.get(slot.host)!.evaluateInIsolatedWorld(slot.page, 'globalThis.__OMNIBOX_HUD_V1__?.clearMetrics(' + JSON.stringify(packet) + ')');
+    await this.managers.get(slot.host)!.evaluateInIsolatedWorld(slot.page, 'globalThis.__GPTBOX_HUD_V1__?.clearMetrics(' + JSON.stringify(packet) + ')');
   }
 
   private pageHasBoundSlot(host: ElectronHostId, targetId: string): boolean {
@@ -368,7 +382,7 @@ export class CdpOrchestrator {
       } else if (this.hud && this.ticks % 2 === 0) {
         for (const page of m.pages.values()) {
           if (!page.detaching && !this.pageHasBoundSlot(hostId, page.targetId)) {
-            void m.evaluateInIsolatedWorld?.(page, 'globalThis.__OMNIBOX_HUD_V1__?.sync?.()')?.catch(() => {});
+            void m.evaluateInIsolatedWorld?.(page, 'globalThis.__GPTBOX_HUD_V1__?.reportBindings?.()')?.catch(() => {});
           }
         }
       }
@@ -403,11 +417,11 @@ export class CdpOrchestrator {
         try {
           await m.refreshRegistration(page);
           if (changedHud) {
-            if (!hud) await m.evaluateInIsolatedWorld(page, 'globalThis.__OMNIBOX_HUD_V1__?.dispose()');
+            if (!hud) await m.evaluateInIsolatedWorld(page, 'globalThis.__GPTBOX_HUD_V1__?.dispose()');
             await m.bootstrap(page);
           }
           if (hud && (changedHud || changedLocale)) {
-            await m.evaluateInIsolatedWorld(page, 'globalThis.__OMNIBOX_HUD_V1__?.setLanguage(' + JSON.stringify(this.hudLanguage()) + ')');
+            await m.evaluateInIsolatedWorld(page, 'globalThis.__GPTBOX_HUD_V1__?.setLanguage(' + JSON.stringify(this.hudLanguage()) + ')');
           }
         } catch (error) {
           // A single page can navigate or disappear while settings are applied.

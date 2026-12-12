@@ -7,7 +7,7 @@ import { MessageChannel } from 'node:worker_threads';
 
 const bundle = await build({
   stdin: {
-    contents: `export { OmniBoxApiClient } from './src/api/omniboxClient.ts';
+    contents: `export { GPTBoxApiClient } from './src/api/gptboxClient.ts';
       export { QuotaLedgerView } from './src/views/QuotaLedgerView.tsx';
       export { modelBrand } from './src/components/ModelProviderIcon.tsx';
       export { HOST_META_MAP } from './src/lib/privacyMask.ts';
@@ -265,7 +265,7 @@ test('events client forwards search, paging and custom bounds', async () => {
       requested = new URL(url);
       return { ok: true, json: async () => ({ items: [{ id: 'a', host: 'codex', accountScopeId: 's', model: 'gpt' }], total: 3, hasMore: true, snapshotAtMs: 99 }) };
     };
-    const client = new h.OmniBoxApiClient({ baseUrl: 'http://127.0.0.1:17321', accessToken: 'ab'.repeat(32) });
+    const client = new h.GPTBoxApiClient({ baseUrl: 'http://127.0.0.1:17321', accessToken: 'ab'.repeat(32) });
     const page = await client.fetchLedgerEvents({ from: '2026-12-01', to: '2026-12-06', model: 'gpt', host: 'codex', limit: 200, offset: 200, includeSubagents: false, snapshotAtMs: 50 });
     assert.equal(requested.pathname, '/api/v1/ledger/events');
     assert.equal(requested.searchParams.get('from'), '2026-12-01');
@@ -321,5 +321,104 @@ test('request log keeps its page on conflict and refreshes the snapshot on deman
     assert.equal(calls.at(-1).snapshotAtMs, undefined);
     assert.equal(calls.at(-1).offset, 0);
     assert.doesNotMatch(doc.body.textContent, /账本已变化/);
+  } finally { await h.close(); }
+});
+
+test('record-only responses recompute when the include-subagents checkbox changes', async () => {
+  const h = harness();
+  try {
+    const at = Date.now() - 500;
+    const record = (id, isSubagent) => ({ id, host: 'codex', accountScopeId: 'scope', conversationId: id, turnId: 't',
+      model: id, startedAtMs: at, finishedAtMs: at, isSubagent,
+      tokens: { uncachedInput: 100, cacheRead: 20, cacheWrite: 0, output: 10 }, estimatedUsd: 1 });
+    const props = { windowRange: 'all', clientSource: 'all', privacyMasked: false, ledgerRecords: [
+      record('gpt-main-test', false), record('gpt-worker-test', true),
+    ], loading: false, onRefresh() {}, onWindowRangeChange() {} };
+    for (const includeSubagents of [true, false, true]) {
+      await h.render({ ...props, includeSubagents });
+      const rows = [...h.win.document.querySelectorAll('.gb-model-row')].map(node => node.textContent).join(' ');
+      assert.match(rows, /gpt-main-test/);
+      assert.equal(rows.includes('gpt-worker-test'), includeSubagents);
+    }
+  } finally { await h.close(); }
+});
+
+function speedRecord(id, output, tokensPerSecond, speedOutputTokens) {
+  const at = Date.now() - 120_000;
+  return {
+    id, host: 'codex', accountScopeId: 'scope', conversationId: id, turnId: id, model: 'gpt-test',
+    startedAtMs: at, finishedAtMs: at + 100_000,
+    tokens: { uncachedInput: 3, cacheRead: 0, cacheWrite: 0, output },
+    tokensPerSecond, ...(speedOutputTokens === undefined ? {} : { speedOutputTokens }),
+  };
+}
+
+function speedCard(doc) {
+  return [...doc.querySelectorAll('.gb-subcard')].find(el => el.firstElementChild?.textContent === '输出速率');
+}
+
+test('record-only speed divides timed output by matched seconds for both the total and each model', async () => {
+  const h = harness();
+  const doc = h.win.document;
+  const records = [
+    speedRecord('text', 1000, 10, 20), // 20 timed tokens over 2 s, despite 100 s of wall time
+    { ...speedRecord('native', 60, 60), isSubagent: true }, // 60 tokens over 1 s
+    speedRecord('no-time', 500, null),
+    speedRecord('zero', 40, 0),
+    speedRecord('negative', 40, -1),
+    speedRecord('infinite', 40, Infinity),
+    speedRecord('no-output', 0, 15),
+    speedRecord('no-timed-output', 600, 15, 0),
+  ];
+  const props = { windowRange: 'all', ledgerSummary: null, ledgerRecords: records, totalRecords: records.length,
+    loading: false, onRefresh() {}, onWindowRangeChange() {} };
+  try {
+    await h.render(props);
+    const card = speedCard(doc);
+    assert.equal(card.querySelector('strong').textContent, '26.7 tok/s');
+    assert.match(card.textContent, /加权均值 · 2 次/);
+    assert.match(card.title, /总耗时.*对应计时.*正文.*原生流式.*不含等待/);
+    assert.match(doc.querySelector('.gb-model-row').textContent, /26\.7 tok\/s/);
+    await h.render({ ...props, includeSubagents: false });
+    assert.equal(speedCard(doc).querySelector('strong').textContent, '10.0 tok/s');
+    assert.match(speedCard(doc).textContent, /加权均值 · 1 次/);
+    await h.render({ ...props, ledgerRecords: records.slice(2) });
+    assert.equal(speedCard(doc).querySelector('strong').textContent, '—');
+    assert.match(speedCard(doc).textContent, /暂无有效计时样本/);
+    assert.doesNotMatch(doc.querySelector('.gb-model-row').textContent, /tok\/s/);
+    await h.render(props);
+    await h.click([...doc.querySelectorAll('button')].find(el => el.textContent.trim() === '查看请求明细'));
+    const table = doc.querySelector('.gb-log-table');
+    assert.match(table.querySelector('th:nth-child(8)').title, /正文.*原生流式.*不含等待/);
+    const cells = [...table.querySelectorAll('tbody td:nth-child(8)')];
+    assert.equal(cells.length, records.length);
+    assert.match(cells.find(el => el.textContent === '10.0 tok/s').title, /计入 20 个输出 Token.*不含等待/);
+    assert.match(cells.find(el => el.textContent === '60.0 tok/s').title, /计入 60 个输出 Token/);
+    assert.equal(cells.filter(el => el.textContent === '—' && el.title.includes('没有有效计时样本')).length, 6);
+  } finally { await h.close(); }
+});
+
+test('the full summary owns the speed and a zero sample count cannot be replaced by local rows or median', async () => {
+  const h = harness();
+  const doc = h.win.document;
+  const props = { windowRange: 'all', ledgerRecords: [speedRecord('partial', 90, 90)], totalRecords: 4,
+    loading: false, onRefresh() {}, onWindowRangeChange() {} };
+  try {
+    await h.render({ ...props, ledgerSummary: summary });
+    assert.equal(speedCard(doc).querySelector('strong').textContent, '22.0 tok/s');
+    assert.match(speedCard(doc).textContent, /加权均值 · 3 次/);
+    await h.render({ ...props, ledgerSummary: { ...summary, tpsSamples: null } });
+    assert.equal(speedCard(doc).querySelector('strong').textContent, '22.0 tok/s');
+    assert.doesNotMatch(speedCard(doc).textContent, /1 次|暂无/);
+    for (const weightedAvgTps of [null, 0, 22]) {
+      await h.render({ ...props, ledgerSummary: { ...summary, tpsSamples: 0, weightedAvgTps } });
+      const card = speedCard(doc);
+      assert.equal(card.querySelector('strong').textContent, '—');
+      assert.match(card.textContent, /暂无有效计时样本/);
+      assert.match(card.title, /暂无有效计时样本.*不含等待/);
+    }
+    await h.render({ ...props, ledgerSummary: { ...summary, weightedAvgTps: null } });
+    assert.equal(speedCard(doc).querySelector('strong').textContent, '—');
+    assert.doesNotMatch(speedCard(doc).textContent, /加权均值|30\.0|90\.0/);
   } finally { await h.close(); }
 });

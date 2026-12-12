@@ -28,7 +28,7 @@ function codexInvocation(): { executable: string; prefix: string[] } {
 
 export async function appServerQuota(identity: CodexIdentity | null, signal?: AbortSignal) {
   signal?.throwIfAborted();
-  const home = await mkdtemp(join(tmpdir(), 'omnibox-codex-'));
+  const home = await mkdtemp(join(tmpdir(), 'gptbox-codex-'));
   try {
     if (identity)
       await writeFile(join(home, 'auth.json'), JSON.stringify({ auth_mode: 'chatgpt', tokens: { ...identity, refresh_token: '' } }), { mode: 0o600, flag: 'wx' });
@@ -82,7 +82,7 @@ export async function appServerQuota(identity: CodexIdentity | null, signal?: Ab
         proc.stdin.on('error', fail);
         proc.stdout.on('error', fail);
         const send = (body: unknown) => proc.stdin.write(JSON.stringify(body) + '\n');
-        send({ id: 1, method: 'initialize', params: { clientInfo: { name: 'omnibox', version: '0.1.0' } } });
+        send({ id: 1, method: 'initialize', params: { clientInfo: { name: 'gptbox', version: '0.1.0' } } });
         lines.on('line', line => {
           if (stdoutBytes > MAX_STDOUT) return fail();
           let r;

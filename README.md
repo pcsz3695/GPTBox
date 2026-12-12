@@ -2,9 +2,21 @@
 
 # GPTBox
 
-在 ChatGPT 对话输入框旁查看本轮耗时、Token 用量和上下文占用。在 macOS 菜单栏查看配额，打开工作台查看 Codex 的历史用量与费用估算。
+**在 ChatGPT 输入框下方，直接看这一轮用了多少 Token、花了多久、上下文还剩多少空间。**
+
+在 Mac 菜单栏查看剩余配额和重置时间，打开 GPTBox 工作台，按模型回看 Codex 用量和 API 费用估算。
 
 [**下载 macOS Apple Silicon 版**](https://github.com/pcsz3695/GPTBox/releases/latest) · [提交问题](https://github.com/pcsz3695/GPTBox/issues) · [从源码构建](#从源码构建)
+
+![ChatGPT 实机截图：输入框下方的 GPTBox 状态栏显示本轮耗时、Token 用量、缓存命中率和上下文占用](docs/images/chat-hud.png)
+
+### 哪个模型用得最多？
+
+在「用量」里切换近 7 天和近 30 天，查看每天的 Token 消耗。点击「按思考档」，还能比较同一模型在不同思考强度下的估算费用。
+
+![GPTBox 工作台演示：切换统计时间范围，再按模型和思考档查看费用分布](docs/images/usage.gif)
+
+*动图使用示例数据，橙框标出下一步点击的位置。费用按 API 费率估算，不代表订阅实际扣款。*
 
 GPTBox is an independent macOS companion for ChatGPT and Codex. It provides an in-chat HUD, a menu bar panel, and a local usage ledger. The interface is in Simplified Chinese.
 

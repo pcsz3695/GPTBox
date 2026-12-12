@@ -1,0 +1,604 @@
+{
+  "source": "GravityBox (MIT) assets/model-catalog.json — public list prices, USD per million tokens",
+  "pricingVersion": "2026-11-19-r2",
+  "pricingUpdatedAt": "2026-11-19T05:00:00Z",
+  "fields": {
+    "input": "uncached input",
+    "cached": "cache read",
+    "cacheWrite": "cache write (absent = input rate)",
+    "output": "output incl. thinking"
+  },
+  "rules": "Rates resolve by generation start time (intervals: validFrom inclusive, validUntil exclusive). contextTiers apply when prompt tokens (input+cached+cacheWrite) exceed thresholdTokens. Claude 4.6+ keep standard rates across long context. Not historical invoices or subscription charges.",
+  "models": {
+    "claude-3-5-haiku": {
+      "input": 1,
+      "output": 5,
+      "cached": 0.1,
+      "cacheWrite": 1.25
+    },
+    "claude-3-5-sonnet": {
+      "input": 3,
+      "output": 15,
+      "cached": 0.3,
+      "cacheWrite": 3.75
+    },
+    "claude-3-7-sonnet": {
+      "input": 3,
+      "output": 15,
+      "cached": 0.3,
+      "cacheWrite": 3.75
+    },
+    "claude-opus-4-6": {
+      "input": 5,
+      "output": 25,
+      "cached": 0.5,
+      "cacheWrite": 6.25
+    },
+    "claude-opus-5-5": {
+      "input": 4,
+      "output": 20,
+      "cached": 0.2,
+      "cacheWrite": 5,
+      "intervals": [
+        {
+          "validFrom": null,
+          "validUntil": "2026-10-31T23:59:59Z",
+          "input": 5,
+          "output": 25,
+          "cached": 0.5,
+          "cacheWrite": 6.25
+        },
+        {
+          "validFrom": "2026-11-01T00:00:00Z",
+          "validUntil": null,
+          "input": 4,
+          "output": 20,
+          "cached": 0.2,
+          "cacheWrite": 5
+        }
+      ]
+    },
+    "claude-sonnet-4-6": {
+      "input": 3,
+      "output": 15,
+      "cached": 0.3,
+      "cacheWrite": 3.75
+    },
+    "claude-sonnet-5-5": {
+      "input": 2,
+      "output": 10,
+      "cached": 0.1,
+      "cacheWrite": 2.5,
+      "intervals": [
+        {
+          "validFrom": null,
+          "validUntil": "2026-10-31T23:59:59Z",
+          "input": 3,
+          "output": 15,
+          "cached": 0.3,
+          "cacheWrite": 3.75
+        },
+        {
+          "validFrom": "2026-11-01T00:00:00Z",
+          "validUntil": null,
+          "input": 2,
+          "output": 10,
+          "cached": 0.1,
+          "cacheWrite": 2.5
+        }
+      ]
+    },
+    "gemini-2.5-flash": {
+      "input": 0.3,
+      "output": 2.5,
+      "cached": 0.03,
+      "intervals": [
+        {
+          "validFrom": "2026-11-12T00:00:00Z",
+          "validUntil": null,
+          "input": 0.3,
+          "output": 2.5,
+          "cached": 0.03,
+          "cacheWrite": 0.3
+        }
+      ],
+      "cacheWrite": 0.3
+    },
+    "gemini-2.5-flash-lite": {
+      "input": 0.1,
+      "output": 0.4,
+      "cached": 0.01,
+      "cacheWrite": 0.1
+    },
+    "gemini-2.5-pro": {
+      "input": 1.25,
+      "output": 10,
+      "cached": 0.125,
+      "contextTiers": [
+        {
+          "thresholdTokens": 200000,
+          "input": 2.5,
+          "output": 15,
+          "cached": 0.25,
+          "cacheWrite": 2.5
+        }
+      ],
+      "cacheWrite": 1.25
+    },
+    "gemini-3-flash": {
+      "input": 0.5,
+      "output": 3,
+      "cached": 0.05,
+      "cacheWrite": 0.5
+    },
+    "gemini-3-flash-a": {
+      "input": 0.5,
+      "output": 3,
+      "cached": 0.05,
+      "cacheWrite": 0.5
+    },
+    "gemini-3.1-pro": {
+      "input": 2,
+      "output": 12,
+      "cached": 0.2,
+      "contextTiers": [
+        {
+          "thresholdTokens": 200000,
+          "input": 4,
+          "output": 18,
+          "cached": 0.4,
+          "cacheWrite": 4
+        }
+      ],
+      "cacheWrite": 2
+    },
+    "gemini-3.5-flash": {
+      "input": 1.5,
+      "output": 9,
+      "cached": 0.15,
+      "cacheWrite": 1.5
+    },
+    "gemini-3.5-flash-lite": {
+      "input": 0.3,
+      "output": 2.5,
+      "cached": 0.03,
+      "cacheWrite": 0.3
+    },
+    "gemini-3.6-flash": {
+      "input": 0.75,
+      "output": 3.75,
+      "cached": 0.075,
+      "intervals": [
+        {
+          "validFrom": null,
+          "validUntil": "2026-12-31T23:59:59Z",
+          "input": 0.75,
+          "output": 3.75,
+          "cached": 0.075,
+          "cacheWrite": 0.75
+        },
+        {
+          "validFrom": "2027-01-01T00:00:00Z",
+          "validUntil": null,
+          "input": 1.5,
+          "output": 7.5,
+          "cached": 0.15,
+          "cacheWrite": 1.5
+        }
+      ],
+      "cacheWrite": 0.75
+    },
+    "gemini-3.6-flash-exp-a": {
+      "input": 0.75,
+      "output": 3.75,
+      "cached": 0.075,
+      "intervals": [
+        {
+          "validFrom": null,
+          "validUntil": "2026-12-31T23:59:59Z",
+          "input": 0.75,
+          "output": 3.75,
+          "cached": 0.075,
+          "cacheWrite": 0.75
+        },
+        {
+          "validFrom": "2027-01-01T00:00:00Z",
+          "validUntil": null,
+          "input": 1.5,
+          "output": 7.5,
+          "cached": 0.15,
+          "cacheWrite": 1.5
+        }
+      ],
+      "cacheWrite": 0.75
+    },
+    "gemini-3.6-flash-tiered": {
+      "input": 0.75,
+      "output": 3.75,
+      "cached": 0.075,
+      "intervals": [
+        {
+          "validFrom": null,
+          "validUntil": "2026-12-31T23:59:59Z",
+          "input": 0.75,
+          "output": 3.75,
+          "cached": 0.075,
+          "cacheWrite": 0.75
+        },
+        {
+          "validFrom": "2027-01-01T00:00:00Z",
+          "validUntil": null,
+          "input": 1.5,
+          "output": 7.5,
+          "cached": 0.15,
+          "cacheWrite": 1.5
+        }
+      ],
+      "cacheWrite": 0.75
+    },
+    "gemini-3.7-flash": {
+      "input": 0.75,
+      "output": 3.75,
+      "cached": 0.075,
+      "intervals": [
+        {
+          "validFrom": null,
+          "validUntil": "2026-12-31T23:59:59Z",
+          "input": 0.75,
+          "output": 3.75,
+          "cached": 0.075,
+          "cacheWrite": 0.75
+        },
+        {
+          "validFrom": "2027-01-01T00:00:00Z",
+          "validUntil": null,
+          "input": 1.5,
+          "output": 7.5,
+          "cached": 0.15,
+          "cacheWrite": 1.5
+        }
+      ],
+      "cacheWrite": 0.75
+    },
+    "gemini-3.7-flash-safety-le": {
+      "input": 0.75,
+      "output": 3.75,
+      "cached": 0.075,
+      "intervals": [
+        {
+          "validFrom": null,
+          "validUntil": "2026-12-31T23:59:59Z",
+          "input": 0.75,
+          "output": 3.75,
+          "cached": 0.075,
+          "cacheWrite": 0.75
+        },
+        {
+          "validFrom": "2027-01-01T00:00:00Z",
+          "validUntil": null,
+          "input": 1.5,
+          "output": 7.5,
+          "cached": 0.15,
+          "cacheWrite": 1.5
+        }
+      ],
+      "cacheWrite": 0.75
+    },
+    "gemini-3.7-flash-tiered": {
+      "input": 0.75,
+      "output": 3.75,
+      "cached": 0.075,
+      "intervals": [
+        {
+          "validFrom": null,
+          "validUntil": "2026-12-31T23:59:59Z",
+          "input": 0.75,
+          "output": 3.75,
+          "cached": 0.075,
+          "cacheWrite": 0.75
+        },
+        {
+          "validFrom": "2027-01-01T00:00:00Z",
+          "validUntil": null,
+          "input": 1.5,
+          "output": 7.5,
+          "cached": 0.15,
+          "cacheWrite": 1.5
+        }
+      ],
+      "cacheWrite": 0.75
+    },
+    "gemini-3.8-flash": {
+      "input": 0.75,
+      "output": 3.75,
+      "cached": 0.075,
+      "intervals": [
+        {
+          "validFrom": null,
+          "validUntil": "2026-12-31T23:59:59Z",
+          "input": 0.75,
+          "output": 3.75,
+          "cached": 0.075,
+          "cacheWrite": 0.75
+        },
+        {
+          "validFrom": "2027-01-01T00:00:00Z",
+          "validUntil": null,
+          "input": 1.5,
+          "output": 7.5,
+          "cached": 0.15,
+          "cacheWrite": 1.5
+        }
+      ],
+      "cacheWrite": 0.75
+    },
+    "gemini-3.8-flash-control": {
+      "input": 0.75,
+      "output": 3.75,
+      "cached": 0.075,
+      "intervals": [
+        {
+          "validFrom": null,
+          "validUntil": "2026-12-31T23:59:59Z",
+          "input": 0.75,
+          "output": 3.75,
+          "cached": 0.075,
+          "cacheWrite": 0.75
+        },
+        {
+          "validFrom": "2027-01-01T00:00:00Z",
+          "validUntil": null,
+          "input": 1.5,
+          "output": 7.5,
+          "cached": 0.15,
+          "cacheWrite": 1.5
+        }
+      ],
+      "cacheWrite": 0.75
+    },
+    "gemini-3.8-flash-exp-a": {
+      "input": 0.75,
+      "output": 3.75,
+      "cached": 0.075,
+      "intervals": [
+        {
+          "validFrom": null,
+          "validUntil": "2026-12-31T23:59:59Z",
+          "input": 0.75,
+          "output": 3.75,
+          "cached": 0.075,
+          "cacheWrite": 0.75
+        },
+        {
+          "validFrom": "2027-01-01T00:00:00Z",
+          "validUntil": null,
+          "input": 1.5,
+          "output": 7.5,
+          "cached": 0.15,
+          "cacheWrite": 1.5
+        }
+      ],
+      "cacheWrite": 0.75
+    },
+    "gemini-3.8-flash-n": {
+      "input": 0.75,
+      "output": 3.75,
+      "cached": 0.075,
+      "intervals": [
+        {
+          "validFrom": null,
+          "validUntil": "2026-12-31T23:59:59Z",
+          "input": 0.75,
+          "output": 3.75,
+          "cached": 0.075,
+          "cacheWrite": 0.75
+        },
+        {
+          "validFrom": "2027-01-01T00:00:00Z",
+          "validUntil": null,
+          "input": 1.5,
+          "output": 7.5,
+          "cached": 0.15,
+          "cacheWrite": 1.5
+        }
+      ],
+      "cacheWrite": 0.75
+    },
+    "gemini-3.8-flash-tiered": {
+      "input": 0.75,
+      "output": 3.75,
+      "cached": 0.075,
+      "intervals": [
+        {
+          "validFrom": null,
+          "validUntil": "2026-12-31T23:59:59Z",
+          "input": 0.75,
+          "output": 3.75,
+          "cached": 0.075,
+          "cacheWrite": 0.75
+        },
+        {
+          "validFrom": "2027-01-01T00:00:00Z",
+          "validUntil": null,
+          "input": 1.5,
+          "output": 7.5,
+          "cached": 0.15,
+          "cacheWrite": 1.5
+        }
+      ],
+      "cacheWrite": 0.75
+    },
+    "gemini-3.8-pro": {
+      "input": 4,
+      "output": 18,
+      "cached": 0.4,
+      "cacheWrite": 4
+    },
+    "gemini-3.9-flash": {
+      "input": 0.8,
+      "output": 4,
+      "cached": 0.08,
+      "cacheWrite": 0.8
+    },
+    "gemini-4-argon": {
+      "input": 2,
+      "output": 10,
+      "cached": 0.1,
+      "intervals": [
+        {
+          "validFrom": null,
+          "validUntil": "2026-11-30T23:59:59Z",
+          "input": 2,
+          "output": 10,
+          "cached": 0.1,
+          "cacheWrite": 2
+        },
+        {
+          "validFrom": "2026-12-01T00:00:00Z",
+          "validUntil": null,
+          "input": 4,
+          "output": 20,
+          "cached": 0.2,
+          "cacheWrite": 4
+        }
+      ],
+      "cacheWrite": 2
+    },
+    "gemini-4-argon-trial": {
+      "input": 2,
+      "output": 10,
+      "cached": 0.1,
+      "intervals": [
+        {
+          "validFrom": null,
+          "validUntil": "2026-11-30T23:59:59Z",
+          "input": 2,
+          "output": 10,
+          "cached": 0.1,
+          "cacheWrite": 2
+        },
+        {
+          "validFrom": "2026-12-01T00:00:00Z",
+          "validUntil": null,
+          "input": 4,
+          "output": 20,
+          "cached": 0.2,
+          "cacheWrite": 4
+        }
+      ],
+      "cacheWrite": 2
+    },
+    "gemini-4-carbon": {
+      "input": 2,
+      "output": 10,
+      "cached": 0.1,
+      "intervals": [
+        {
+          "validFrom": null,
+          "validUntil": "2026-11-30T23:59:59Z",
+          "input": 2,
+          "output": 10,
+          "cached": 0.1,
+          "cacheWrite": 2
+        },
+        {
+          "validFrom": "2026-12-01T00:00:00Z",
+          "validUntil": null,
+          "input": 4,
+          "output": 20,
+          "cached": 0.2,
+          "cacheWrite": 4
+        }
+      ],
+      "cacheWrite": 2
+    },
+    "gemini-4-carbon-trial": {
+      "input": 2,
+      "output": 10,
+      "cached": 0.1,
+      "intervals": [
+        {
+          "validFrom": null,
+          "validUntil": "2026-11-30T23:59:59Z",
+          "input": 2,
+          "output": 10,
+          "cached": 0.1,
+          "cacheWrite": 2
+        },
+        {
+          "validFrom": "2026-12-01T00:00:00Z",
+          "validUntil": null,
+          "input": 4,
+          "output": 20,
+          "cached": 0.2,
+          "cacheWrite": 4
+        }
+      ],
+      "cacheWrite": 2
+    },
+    "gemini-4-hydrogen": {
+      "input": 1.5,
+      "output": 7.5,
+      "cached": 0.075,
+      "cacheWrite": 0,
+      "intervals": [
+        {
+          "validFrom": null,
+          "validUntil": "2027-01-11T23:59:59Z",
+          "input": 1.5,
+          "output": 7.5,
+          "cached": 0.075,
+          "cacheWrite": 0
+        },
+        {
+          "validFrom": "2027-01-12T00:00:00Z",
+          "validUntil": null,
+          "input": 1.5,
+          "output": 7.5,
+          "cached": 0.075,
+          "cacheWrite": 1.875
+        }
+      ]
+    },
+    "gemini-4-neon": {
+      "input": 3,
+      "output": 15,
+      "cached": 0.15,
+      "cacheWrite": 0,
+      "intervals": [
+        {
+          "validFrom": null,
+          "validUntil": "2027-01-11T23:59:59Z",
+          "input": 3,
+          "output": 15,
+          "cached": 0.15,
+          "cacheWrite": 0
+        },
+        {
+          "validFrom": "2027-01-12T00:00:00Z",
+          "validUntil": null,
+          "input": 3,
+          "output": 15,
+          "cached": 0.15,
+          "cacheWrite": 3.75
+        }
+      ]
+    },
+    "gemini-pro-default": {
+      "input": 1.25,
+      "output": 10,
+      "cached": 0.125,
+      "cacheWrite": 1.25
+    },
+    "gpt-4o": {
+      "input": 2.5,
+      "output": 10,
+      "cached": 1.25
+    },
+    "gpt-4o-mini": {
+      "input": 0.15,
+      "output": 0.6,
+      "cached": 0.075
+    }
+  }
+}

@@ -1,0 +1,60 @@
+{
+  "host": "codex",
+  "bundleId": "com.openai.codex",
+  "worldName": "OMNIBOX-isolated-v1",
+  "blockedPath": "^/(?:auth|login|oauth|sign-?in|api|settings|onboarding|browser|preview)(?:/|$)",
+  "allowedPath": "^/(?:$|(?:index[.]html|codex|g|c|local|threads|thread|search)(?:/|$))",
+  "pageOrigin": "*",
+  "composer": {
+    "inputBox": "[data-codex-composer=\"true\"][contenteditable=\"true\"], textarea[data-codex-composer=\"true\"], [data-codex-composer=\"true\"][role=\"textbox\"], [data-codex-composer=\"true\"] textarea, [data-codex-composer=\"true\"] [contenteditable=\"true\"], [data-codex-composer=\"true\"] [role=\"textbox\"], #prompt-textarea, textarea[data-id=\"root\"], [data-composer-input], [data-testid=\"composer-input\"], [data-codex-composer] textarea, [data-codex-composer] [contenteditable=\"true\"], [data-testid=\"composer\"] textarea, [data-testid=\"composer\"] [contenteditable=\"true\"], .ProseMirror[contenteditable=\"true\"], main [data-lexical-editor=\"true\"][role=\"textbox\"]",
+    "surface": "[class*=\"ComposerLayoutFooter-\"], [class*=\"ComposerLayoutBody-\"], [class*=\"FooterInput-\"], [data-composer-input], [data-codex-composer]:not([contenteditable=\"true\"]):not(textarea):not([role=\"textbox\"]), [data-codex-composer-root], [data-testid=\"composer\"], form:has(#prompt-textarea), form:has([data-composer-input]), form:has(.ProseMirror), form:has([data-lexical-editor=\"true\"]), form:has([data-testid=\"composer-input\"]), form:has(textarea[data-id=\"root\"]), form:has(textarea), form:has([contenteditable=\"true\"]), .composer-parent",
+    "editable": "#prompt-textarea, [data-composer-input], [data-codex-composer] [contenteditable=\"true\"], .ProseMirror, textarea, [contenteditable=\"true\"]"
+  },
+  "pane": {
+    "main": "[data-testid=\"conversation-turn-list\"], main, [role=\"main\"]",
+    "nested": "",
+    "slotAttr": "data-thread-id"
+  },
+  "exclude": [
+    "pre",
+    "code",
+    ".monaco-editor",
+    ".xterm",
+    ".terminal",
+    "[data-message-author-role]",
+    "[data-message-id]",
+    "[data-testid=\"conversation-turn\"]",
+    ".rendered-markdown",
+    "[data-testid=\"canvas\"]",
+    "[data-testid=\"canvas-editor\"]",
+    "[data-testid=\"canvas-document\"]",
+    "[data-canvas-editor]",
+    "[data-canvas-document]",
+    ".canvas-editor",
+    ".cm-editor",
+    "[role=\"dialog\"] textarea",
+    "[role=\"dialog\"] [contenteditable=\"true\"]",
+    "[data-floating-composer]",
+    "[aria-modal=\"true\"] textarea",
+    "[aria-modal=\"true\"] [contenteditable=\"true\"]",
+    "[data-testid=\"settings\"] textarea",
+    "[data-testid=\"settings\"] input"
+  ],
+  "modelTrigger": "[data-testid=\"model-switcher\"], button[aria-label*=\"model\" i]",
+  "conversationId": {
+    "attributes": [
+      "data-thread-id",
+      "data-conversation-id",
+      "data-above-composer-conversation-id",
+      "data-response-update-thread",
+      "data-response-annotation-conversation"
+    ],
+    "active": "[data-app-action-sidebar-thread-active=\"true\"][data-app-action-sidebar-thread-id], [aria-current=\"page\"][data-app-action-sidebar-thread-id], a[aria-current=\"page\"]:is([data-app-action-sidebar-thread-id], [data-thread-id], [data-conversation-id]), a[aria-selected=\"true\"]:is([data-app-action-sidebar-thread-id], [data-thread-id], [data-conversation-id]), [aria-selected=\"true\"][data-thread-id], [aria-selected=\"true\"][data-conversation-id]",
+    "routes": [
+      "local",
+      "c",
+      "threads"
+    ]
+  },
+  "i18n": false
+}

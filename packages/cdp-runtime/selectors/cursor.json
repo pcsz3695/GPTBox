@@ -1,0 +1,27 @@
+{
+  "host": "cursor-grok",
+  "bundleId": "com.todesktop.230313mzl4w4u92",
+  "worldName": "OMNIBOX-isolated-v1",
+  "blockedPath": "(?:^|[/#?=&])(?:oauth|auth|login|sign-?in|onboarding|api|preview|browser)(?:[/#?=&]|$)",
+  "allowedPath": "^(?:/$|/index[.]html$|/(?:c|composer|agents?)(?:/|$)|/(?:.*?/)?workbench(?:-dev)?[.]html$)",
+  "pageOrigin": "vscode-file://vscode-app",
+  "composer": {
+    "inputBox": ".aislash-editor-input[contenteditable=\"true\"], [data-component=\"prompt-input-editor\"] .ProseMirror[contenteditable=\"true\"], .ui-prompt-input .ProseMirror[contenteditable=\"true\"], .agent-prompt-input-root .ProseMirror[contenteditable=\"true\"], .agent-panel-followup-input .ProseMirror[contenteditable=\"true\"], .aislash-editor-input [contenteditable=\"true\"], [data-composer-id] [contenteditable=\"true\"], [data-testid=\"composer-input\"], [data-testid=\"agent-input\"], .composer-bar textarea, .composer-bar [contenteditable=\"true\"], .composer-input-container textarea, .composer-input-container [contenteditable=\"true\"], .glass-composer textarea, .glass-composer [contenteditable=\"true\"]",
+    "surface": "[data-component=\"agent-conversation-composer\"], .agent-panel-followup-input, .agent-prompt-input-root, .ui-prompt-input, .ai-input-full-input-box, .full-input-box, .composer-bar, .composer-input-container, .glass-composer, [data-testid=\"composer-input-container\"], [data-testid=\"agent-input-container\"]",
+    "editable": "textarea, [contenteditable=\"true\"]"
+  },
+  "pane": {
+    "main": "[data-composer-id], .composer-bar, .composer-view-pane, .agent-panel, [data-component=\"agent-panel\"], [data-agent-panel-conversation-shell], [data-testid=\"agent-panel\"]",
+    "nested": "[data-component=\"agent-conversation-composer\"], .agent-panel-followup-input, [data-testid=\"composer-panel\"]",
+    "slotAttr": "data-composer-id"
+  },
+  "exclude": [
+    "pre", "code", ".monaco-editor", ".monaco-mouse-cursor-text", ".view-lines", ".xterm", ".xterm-helper-textarea", ".terminal", ".integrated-terminal", "[data-testid*=\"terminal\"]",
+    "[data-message-author-role]", "[data-message-id]", "[data-message-kind]", "[data-message-role]", "[data-server-bubble-id]", "[data-bubble-id]", ".composer-message", ".composer-human-message", ".composer-ai-message", ".composer-rendered-message", ".composer-messages-container", ".virtualized-composer-messages-row", ".aislash-editor-input-readonly", ".composer-human-tiptap-readonly-editor", ".ui-prompt-input-tiptap-readonly", ".rendered-markdown", ".markdown-body", ".markdown-root", ".plan-editor",
+    "[role=\"dialog\"]", "[aria-modal=\"true\"]", ".settings-editor", "[data-testid=\"settings-root\"]", "[data-testid=\"oauth\"]", "form[action*=\"oauth\"]", "form[action*=\"login\"]"
+  ],
+  "modelTrigger": ".vscode-model-picker__trigger, .ui-model-picker__trigger",
+  "i18n": true,
+  "i18nProtect": ["[data-message-author-role]", "[data-message-id]", "[data-message-kind]", "[data-message-role]", "[data-server-bubble-id]", "[data-bubble-id]", ".composer-message", ".composer-human-message", ".composer-ai-message", ".composer-rendered-message", ".aislash-editor-input-readonly", ".composer-human-tiptap-readonly-editor", ".ui-prompt-input-tiptap-readonly", ".rendered-markdown", ".markdown-body", ".markdown-root", ".markdown-section", ".plan-editor", ".terminal", ".tabs-container", ".quick-input-list", ".quick-input-widget", "[data-mention]", ".mention", ".composer-context-pill"],
+  "i18nScope": "button, [role=\"button\"], [role=\"menuitem\"], [role=\"menuitemcheckbox\"], nav, [role=\"navigation\"], [role=\"menubar\"], [role=\"menu\"], .monaco-action-bar, .monaco-menu, .settings-editor, .cursor-settings, [data-testid=\"settings-root\"], [data-testid=\"settings-dialog\"], .composer-bar, .composer-bar-input-buttons"
+}

@@ -259,9 +259,9 @@ test('workbench guards ledger races, privacy exports, today scope and window ins
   const { readFile } = await import('node:fs/promises');
   const source = (path) => readFile(new URL('../src/' + path, import.meta.url), 'utf8');
   const app = await source('App.tsx');
-  assert.equal((app.match(/const rev = \+\+ledgerFetchRev.current/g) ?? []).length, 2);
-  assert.match(app, /rev === ledgerFetchRev.current && ledgerOutcome/);
-  assert.match(app, /cancelled \|\| rev !== ledgerFetchRev.current/);
+  assert.match(app, /ledgerRead\.current\?\.controller\.abort\(\)/);
+  assert.match(app, /!signal\.aborted && surfaceVisible\.current && ledgerQuery\.current === query/);
+  assert.match(app, /client\.fetchLedgerSummary\(.*\{ signal \}\);\s*if \(!isCurrent\(\)\) return;/);
   assert.match(app, /activeView === 'ledger' \? includeSubagents : true/);
   assert.doesNotMatch(app, /lastPortOpen \|\| !sawExplicitHostStatus/);
   assert.doesNotMatch(app, /void handleRefreshQuotas\(LOCKED_HOST\);\s*void syncFromLoopbackDaemon/);

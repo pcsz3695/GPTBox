@@ -62,6 +62,16 @@
   font-feature-settings: 'tnum' 1, 'lnum' 1;
 }
 
+/* A scaled WebView2 viewport can be smaller than the native 372 × 500 window.
+   Keep the footer in view and let only the middle section scroll. */
+.tray-popover-frame.gb-menu-panel[data-platform='windows'] {
+  min-width: 0;
+  min-height: 0;
+  width: min(372px, 100vw);
+  height: min(500px, 100vh);
+  font-family: 'Segoe UI', 'Microsoft YaHei UI', sans-serif;
+}
+
 @media (prefers-color-scheme: dark) {
   .tray-popover-frame.gb-menu-panel,
   .tray-popover-frame[data-testid='tray-popover-frame'] {

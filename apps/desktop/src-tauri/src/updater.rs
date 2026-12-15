@@ -426,8 +426,15 @@ fn fetch_release_metadata(url: &str) -> Result<String, String> {
     } else {
         "/usr/bin/curl"
     };
+    let mut command = Command::new(program);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        command.creation_flags(CREATE_NO_WINDOW);
+    }
     let output = output_before(
-        Command::new(program).args([
+        command.args([
             "--fail",
             "--silent",
             "--show-error",
@@ -471,14 +478,35 @@ fn extract_sha256(value: &Value) -> Result<Option<String>, ()> {
     let Some(assets) = value.get("assets").and_then(Value::as_array) else {
         return Ok(None);
     };
-    for asset in assets {
-        let Some(digest) = asset.get("digest").and_then(Value::as_str) else {
-            continue;
-        };
-        if digest.trim().is_empty() {
-            continue;
+    asset_sha256(assets, env::consts::OS, env::consts::ARCH)
+}
+
+// A release can contain two architectures, a portable archive and a checksum
+// file. Only associate the primary installer for this machine with the update.
+fn asset_sha256(assets: &[Value], os: &str, arch: &str) -> Result<Option<String>, ()> {
+    let suffixes: &[&str] = match (os, arch) {
+        ("windows", "x86_64") => &["-windows-x64-setup.exe"],
+        ("macos", "aarch64") => &["-macos-arm64.zip", "-macos-arm64.dmg"],
+        ("macos", "x86_64") => &["-macos-x64.zip", "-macos-x64.dmg"],
+        _ => return Ok(None),
+    };
+    for suffix in suffixes {
+        if let Some(asset) = assets.iter().find(|asset| {
+            asset
+                .get("name")
+                .and_then(Value::as_str)
+                .is_some_and(|name| {
+                    let name = name.to_ascii_lowercase();
+                    name.starts_with("gptbox-") && name.ends_with(suffix)
+                })
+        }) {
+            return asset
+                .get("digest")
+                .and_then(Value::as_str)
+                .filter(|s| !s.trim().is_empty())
+                .map(normalize_sha256)
+                .transpose();
         }
-        return normalize_sha256(digest).map(Some);
     }
     Ok(None)
 }
@@ -539,11 +567,27 @@ mod tests {
       "tag_name": "v0.2.0",
       "html_url": "https://github.com/pcsz3695/GPTBox/releases/tag/v0.2.0",
       "body": "修复菜单\n<script>alert(1)</script>",
-      "assets": [{
-        "name": "GPTBox.dmg",
-        "digest": "sha256:ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
-      }]
+      "sha256": "sha256:ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
     }"#;
+
+    #[test]
+    fn windows_release_digest_uses_the_matching_installer_only() {
+        let win = sha256_hex(b"win");
+        let mac = sha256_hex(b"mac");
+        let assets = [
+            serde_json::json!({"name":"SHA256SUMS.txt","digest":"invalid"}),
+            serde_json::json!({"name":"GPTBox-v0.1.1-Windows-x64-Portable.zip","digest":"invalid"}),
+            serde_json::json!({"name":"GPTBox-v0.1.1-macOS-arm64.zip","digest":mac}),
+            serde_json::json!({"name":"GPTBox-v0.1.1-Windows-x64-Setup.exe","digest":win}),
+        ];
+        assert_eq!(asset_sha256(&assets, "windows", "x86_64"), Ok(Some(win)));
+        assert_eq!(asset_sha256(&assets, "macos", "aarch64"), Ok(Some(mac)));
+        assert_eq!(asset_sha256(&assets, "macos", "x86_64"), Ok(None));
+        assert_eq!(asset_sha256(&assets[..3], "windows", "x86_64"), Ok(None));
+        let bad =
+            [serde_json::json!({"name":"GPTBox-v0.1.1-Windows-x64-Setup.exe","digest":"bad"})];
+        assert_eq!(asset_sha256(&bad, "windows", "x86_64"), Err(()));
+    }
 
     #[test]
     fn semver_accepts_only_three_numeric_components() {

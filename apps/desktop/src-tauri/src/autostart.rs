@@ -230,6 +230,17 @@ pub fn launch_agent_enabled(dir: &Path) -> bool {
 }
 
 pub fn format_environment_diagnostics(fields: &DiagnosticFields) -> String {
+    if fields.os == "windows" {
+        return format!(
+            "GPTBox {}\n系统: windows {}\n构建: {}\n数据目录: {}\n启动时打开 ChatGPT: {}\n自动检查更新: {}\n",
+            fields.version,
+            fields.arch,
+            fields.build,
+            if fields.custom_data_dir { "自定义" } else { "本机默认" },
+            yes_no(fields.auto_open_chatgpt),
+            yes_no(fields.auto_check_updates),
+        );
+    }
     format!(
         "GPTBox {version}\n系统: {os} {arch}\n构建: {build}\n数据目录: {data_dir}\n开机自启: {login}\n启动时打开 ChatGPT: {chatgpt}\n关闭窗口时隐藏程序坞: {dock}\n自动检查更新: {updates}\n",
         version = fields.version,
@@ -299,6 +310,9 @@ pub fn get_launch_preferences() -> Result<LaunchPreferences, String> {
 
 #[tauri::command]
 pub fn set_launch_at_login(enabled: bool) -> Result<LaunchPreferences, String> {
+    if cfg!(windows) {
+        return Err("Windows 版暂未提供登录时启动设置".into());
+    }
     let data = paths::ensure_gptbox_private_data_dir()?;
     let agents = launch_agents_dir()?;
     let executable = env::current_exe()
@@ -769,5 +783,9 @@ mod tests {
         assert_eq!(custom, text.replace("本机默认", "自定义"));
         assert!(!custom.contains('/'));
         assert!(!custom.contains('\\'));
+        fields.os = "windows".into();
+        let windows = format_environment_diagnostics(&fields);
+        assert!(windows.contains("启动时打开 ChatGPT: 开启"));
+        assert!(!windows.contains("程序坞") && !windows.contains("开机自启"));
     }
 }

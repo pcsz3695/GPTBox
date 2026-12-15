@@ -13,7 +13,7 @@ import {
   quotaHint,
   remainingPercent,
 } from '../lib/privacyMask';
-import { hideCurrentTauriWindow } from '../lib/tauriBridge';
+import { chatgptDesktopName, handleRefreshShortcut, hideCurrentTauriWindow, isWindowsDesktop } from '../lib/tauriBridge';
 import { useDisplayClock } from '../lib/useDisplayClock';
 import type { HostRestartFeedback, HostRestartProgress } from '../views/OverviewHostsView';
 import type { LedgerSummaryResponse, LedgerTableSummary, TrayLedgerSummaries } from '../api/gptboxClient';
@@ -688,9 +688,9 @@ export const TrayPopoverSurface: React.FC<TrayPopoverSurfaceProps> = ({
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (event.repeat) return;
       if (
         event.key === 'Escape' &&
+        !event.repeat &&
         !event.metaKey &&
         !event.ctrlKey &&
         !event.altKey &&
@@ -705,7 +705,8 @@ export const TrayPopoverSurface: React.FC<TrayPopoverSurfaceProps> = ({
       if (event.target instanceof Element && event.target.closest('input, textarea, select, [contenteditable="true"]')) {
         return;
       }
-      if ((!event.metaKey && !event.ctrlKey) || event.altKey) return;
+      if (handleRefreshShortcut(event, refresh)) return;
+      if ((!event.metaKey && !event.ctrlKey) || event.altKey || event.repeat) return;
       const key = event.key.toLowerCase();
       if (event.shiftKey && key === 'm') {
         event.preventDefault();
@@ -713,10 +714,7 @@ export const TrayPopoverSurface: React.FC<TrayPopoverSurfaceProps> = ({
         return;
       }
       if (event.shiftKey) return;
-      if (key === 'r') {
-        event.preventDefault();
-        refresh();
-      } else if (event.key === ',') {
+      if (event.key === ',') {
         event.preventDefault();
         onOpenFullWorkbench('more');
       }
@@ -725,6 +723,7 @@ export const TrayPopoverSurface: React.FC<TrayPopoverSurfaceProps> = ({
     return () => document.removeEventListener('keydown', onKey);
   }, [activeTab, refreshing, onRefreshUsage, onRefreshQuotas, onTogglePrivacy, onOpenFullWorkbench]);
 
+  const windows = isWindowsDesktop();
   const privacyTitle = privacyMasked ? '关闭隐私遮罩' : '开启隐私遮罩';
   const accountText =
     email || codexQuota?.accountLabel
@@ -740,6 +739,7 @@ export const TrayPopoverSurface: React.FC<TrayPopoverSurfaceProps> = ({
   return (
     <div
       className="tray-popover-frame gb-menu-panel tray-popover-372x500"
+      data-platform={windows ? 'windows' : undefined}
       data-testid="tray-popover-frame"
     >
       <h1 className="tray-sr-only">GPTBox</h1>
@@ -749,7 +749,7 @@ export const TrayPopoverSurface: React.FC<TrayPopoverSurfaceProps> = ({
         <div
           className="gb-segmented-tabs"
           role="tablist"
-          aria-label="菜单栏一级分页"
+          aria-label={windows ? '系统托盘一级分页' : '菜单栏一级分页'}
           onKeyDown={(event) => {
             if (event.key === 'ArrowRight' || event.key === 'ArrowLeft') {
               event.preventDefault();
@@ -812,7 +812,7 @@ export const TrayPopoverSurface: React.FC<TrayPopoverSurfaceProps> = ({
             className={`gb-tray-icon-btn${refreshing ? ' is-refreshing' : ''}`}
             aria-label="刷新"
             aria-busy={refreshing}
-            title="刷新 (⌘R)"
+            title={windows ? '刷新 (Ctrl+R / F5)' : '刷新 (⌘R)'}
             onClick={refresh}
           >
             <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
@@ -1002,7 +1002,7 @@ export const TrayPopoverSurface: React.FC<TrayPopoverSurfaceProps> = ({
               <div className="gb-amber-banner">
                 <div className="gb-amber-banner-copy">
                   <strong>未开启调试端口</strong>
-                  <span>安全重启 ChatGPT.app 后可开启对话状态栏</span>
+                  <span>安全重启 {chatgptDesktopName()} 后可开启对话状态栏</span>
                 </div>
                 <button
                   type="button"
@@ -1086,7 +1086,7 @@ export const TrayPopoverSurface: React.FC<TrayPopoverSurfaceProps> = ({
             type="button"
             className="gb-footer-btn gb-footer-gear"
             aria-label="设置"
-            title="设置 (⌘,)"
+            title={windows ? '设置 (Ctrl+,)' : '设置 (⌘,)'}
             onClick={() => onOpenFullWorkbench('more')}
           >
             <svg width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true">
@@ -1277,7 +1277,7 @@ const MenuTrendChartView: React.FC<{
     <div className="gb-tray-card">
       <figure
         className="gb-trend-figure tray-usage-trend"
-        aria-label={dimension === 'tokens' ? '菜单栏 Token 用量趋势图' : '菜单栏请求数趋势图'}
+        aria-label={(isWindowsDesktop() ? '系统托盘' : '菜单栏') + (dimension === 'tokens' ? ' Token 用量趋势图' : '请求数趋势图')}
       >
         <figcaption className="gb-card-header">
           <h2>{title}</h2>

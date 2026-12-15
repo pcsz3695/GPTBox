@@ -8,7 +8,7 @@ import type {
  * 后端未连接或局部接口失败时只展示空态，不使用虚构的账号和配额。
  */
 export const EMPTY_STATE_SNAPSHOT: GPTBoxStateSnapshot = {
-  version: '0.1.0',
+  version: '0.1.1',
   refreshMode: 'adaptive',
   privacyMasked: false,
   updatedAtIso: new Date(0).toISOString(),

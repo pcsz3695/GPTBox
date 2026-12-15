@@ -4,9 +4,11 @@
 
 **在 ChatGPT 输入框下方，直接看这一轮用了多少 Token、花了多久、上下文还剩多少空间。**
 
-在 Mac 菜单栏查看剩余配额和重置时间，打开 GPTBox 工作台，按模型回看 Codex 用量和 API 费用估算。
+在 Windows 系统托盘或 Mac 菜单栏查看剩余配额和重置时间，打开 GPTBox 工作台，按模型回看 Codex 用量和 API 费用估算。
 
-[**下载 macOS Apple Silicon 版**](https://github.com/pcsz3695/GPTBox/releases/latest) · [提交问题](https://github.com/pcsz3695/GPTBox/issues) · [从源码构建](#从源码构建)
+[**Windows x64 安装版**](https://github.com/pcsz3695/GPTBox/releases/download/v0.1.1/GPTBox-v0.1.1-Windows-x64-Setup.exe) · [Windows x64 免安装版](https://github.com/pcsz3695/GPTBox/releases/download/v0.1.1/GPTBox-v0.1.1-Windows-x64-Portable.zip) · [**macOS Apple Silicon 版**](https://github.com/pcsz3695/GPTBox/releases/download/v0.1.1/GPTBox-v0.1.1-macOS-arm64.zip)
+
+[版本说明与 SHA-256](https://github.com/pcsz3695/GPTBox/releases/latest) · [提交问题](https://github.com/pcsz3695/GPTBox/issues) · [从源码构建](#从源码构建)
 
 ![ChatGPT 实机截图：输入框下方的 GPTBox 状态栏显示本轮耗时、Token 用量、缓存命中率和上下文占用](docs/images/chat-hud.png)
 
@@ -18,15 +20,21 @@
 
 *动图使用示例数据，橙框标出下一步点击的位置。费用按 API 费率估算，不代表订阅实际扣款。*
 
-GPTBox is an independent macOS companion for ChatGPT and Codex. It provides an in-chat HUD, a menu bar panel, and a local usage ledger. The interface is in Simplified Chinese.
+GPTBox is an independent desktop companion for ChatGPT and Codex on Windows x64 and Apple Silicon Macs. It provides an in-chat HUD, a tray or menu bar panel, and a local usage ledger. The interface is in Simplified Chinese.
 
 ## 快速上手
 
-1. 在 [Releases](https://github.com/pcsz3695/GPTBox/releases) 下载以 `macOS-arm64.zip` 结尾的文件。解压后将 `GPTBox.app` 拖入「应用程序」。发布包已包含 Node.js 运行时。
-2. 打开 GPTBox。在「总览」确认连接状态。如需启用对话状态栏，先保存未完成的工作，再按应用提示重启 ChatGPT。
-3. 在「设置」中开启或关闭「对话状态栏」。点击菜单栏图标可以在「用量」和「配额」之间切换。
+| 系统 | 安装与启动 |
+| --- | --- |
+| Windows x64 | 运行 `Setup.exe` 安装到当前用户。缺少 WebView2 时，安装程序会联网获取运行时。 |
+| Windows x64 免安装 | 完整解压 `Portable.zip`，双击 `GPTBox` 文件夹下的 `gptbox.exe`。保留旁边的 DLL 和 `sidecar` 文件夹。电脑需要已安装 WebView2。 |
+| macOS Apple Silicon | 解压 `macOS-arm64.zip`，将 `GPTBox.app` 拖入「应用程序」。 |
 
-本次发布仅验证了 Apple Silicon Mac。应用采用本地临时签名，未经 Apple 公证，macOS 可能阻止打开。下载后请核对发布页的 SHA-256，也可以自行构建。GPTBox 是独立项目，与 OpenAI 没有隶属关系。
+三个包都包含 Node.js。打开 GPTBox，在「总览」确认本地服务已连接。进入「用量」即可查看本机 Codex 历史记录。Windows 下按 `Ctrl+R` 或 `F5` 刷新，按 `Ctrl+,` 打开设置。关闭主窗口后，程序仍在系统托盘或菜单栏运行。
+
+如需启用对话状态栏，先保存未完成的工作，再按照应用提示操作。Windows 版会在 `%LOCALAPPDATA%\Programs` 和 `%ProgramFiles%` 下查找 ChatGPT 或 Codex。商店版和自定义安装路径可能无法被识别，仍可单独查看本地用量。
+
+Windows 版未经代码签名，已通过 Wine 环境下的原生模块和打包服务测试，安装向导、托盘交互和对话状态栏仍需在 Windows 真机验证。Mac 版采用本地临时签名，未经 Apple 公证。请从本仓库下载并与发布页的 `SHA256SUMS.txt` 核对。GPTBox 为独立项目，与 OpenAI 没有隶属关系。
 
 ## 查看和核对用量
 
@@ -42,14 +50,26 @@ GPTBox is an independent macOS companion for ChatGPT and Codex. It provides an i
 
 ## 数据与连接
 
-- GPTBox 从本机 Codex 会话记录中读取用量。打开工作台的「关于」，点击「在访达中显示」即可查看数据目录。目录中的 SQLite 账本和备份可能包含敏感信息。
+- GPTBox 从本机 Codex 会话记录中读取用量。在「关于」中可打开数据目录。Windows 安装版和免安装版默认共用 `%LOCALAPPDATA%\OmniBox`。目录中的 SQLite 账本和备份可能包含敏感信息。
 - 状态栏需要通过本机调试连接访问 ChatGPT 窗口。界面结构或宿主版本变化可能影响显示。请勿将调试端口暴露到外网。
 - 配额查询使用本机登录状态访问服务商接口。版本检查访问 GitHub，手动同步费率会访问外部价格源。配额刷新可以设为「仅手动」。
 - 提交问题时请提供系统版本、GPTBox 版本和复现步骤。不要上传登录文件、会话日志、完整账本或未遮挡的账号截图。
 
 ## 从源码构建
 
-需要 macOS、Xcode 命令行工具、Rust 稳定版和带 npm 的 Node.js 22.x（至少 22.15）。发布构建使用 Node.js 22.23.5。请在仓库根目录运行以下命令。
+使用 Rust 稳定版和带 npm 的 Node.js 22.x（至少 22.15）。发布包使用 Node.js 22.23.5。以下命令在仓库根目录运行，内置 Node.js 需与系统架构一致。
+
+**Windows x64** 需要 MSVC 工具链、Visual Studio C++ 桌面开发组件和 WebView2。在 PowerShell 中运行以下命令。
+
+```powershell
+npm ci
+$env:GPTBOX_NODE_BIN = (Get-Command node.exe).Source
+npm --workspace @gptbox/desktop run build -- --bundles nsis
+```
+
+安装包默认生成在 `apps/desktop/src-tauri/target/release/bundle/nsis/`。发布免安装版时，请一并保留 WebView2 加载库、本地服务、Node.js 和运行时许可文件。
+
+**macOS** 需要 Xcode 命令行工具。
 
 ```sh
 npm ci

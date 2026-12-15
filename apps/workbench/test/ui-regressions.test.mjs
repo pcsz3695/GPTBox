@@ -733,3 +733,129 @@ test('export rejects duplicate, partial, oversized and mixed-revision pages', as
     await assert.rejects(h.collectLedgerEvents(async () => ({ ...first, total: 200001 }), {}), /20 万/);
   } finally { h.close(); }
 });
+
+test('desktop reads the ledger exactly once after the native handshake, and only on a page that uses it', async () => {
+  const h = harness('?view=ledger');
+  const ready = deferred();
+  const requests = [];
+  const d = daemon(h, {
+    ledgerFetch: (url, init) => {
+      requests.push([url.searchParams.get('window'), init.headers.has('X-GPTBox-Access')]);
+      return json(makeTraySummaryPayload(12.34));
+    },
+  });
+  const invoke = h.win.__TAURI__.core.invoke;
+  h.win.__TAURI__.core.invoke = async (command, args) => {
+    if (command === 'ensure_sidecar_running') await ready.promise;
+    return invoke(command, args);
+  };
+  try {
+    await h.render(h.App);
+    await h.tick();
+    assert.deepEqual(requests, []);
+    await h.act(async () => ready.resolve());
+    await h.tick();
+    assert.deepEqual(requests, [['today', true]]);
+    await h.act(async () => d.emit('gptbox://workbench-view', 'more'));
+    await h.act(async () => d.sse('index'));
+    await h.tick(120);
+    await h.act(async () => d.emit('gptbox://workbench-view', 'about'));
+    await h.tick();
+    assert.equal(requests.length, 1);
+    await h.act(async () => d.emit('gptbox://workbench-view', 'ledger'));
+    await h.tick();
+    assert.deepEqual(requests, [['today', true], ['today', true]]);
+  } finally { await h.close(); }
+});
+
+test('quota and settings never reload ledger, mixed bursts keep one index refresh on each surface', async () => {
+  for (const surface of ['?view=overview', '?surface=tray&tab=usage']) {
+    const h = harness(surface);
+    const d = daemon(h, { ledgerFetch: () => json(makeTraySummaryPayload(12.34)) });
+    const count = (path) => d.requests.filter((name) => name === '/api/v1/' + path).length;
+    const send = async (...events) => {
+      await h.act(async () => events.forEach((event) => d.sse(event)));
+      await h.tick(120);
+    };
+    try {
+      await h.render(h.App);
+      await h.tick();
+      assert.equal(count('ledger/summary'), 1);
+      const initial = count('state');
+      await send('quotas', 'settings', 'refresh-error');
+      assert.equal(count('state'), initial + 1);
+      assert.equal(count('ledger/summary'), 1);
+      await send('index', 'index', 'quotas');
+      assert.equal(count('state'), initial + 2);
+      assert.equal(count('ledger/summary'), 2);
+      await send('settings', 'index');
+      assert.equal(count('state'), initial + 3);
+      assert.equal(count('ledger/summary'), 3);
+      await send('index');
+      assert.equal(count('state'), initial + 3);
+      assert.equal(count('ledger/summary'), 4);
+    } finally { await h.close(); }
+  }
+});
+
+test('changing a filter aborts the old request, and a quota refresh does not discard the active ledger result', async () => {
+  const h = harness('?view=ledger');
+  const old = deferred();
+  const current = deferred();
+  const reads = [];
+  const d = daemon(h, {
+    ledgerFetch: (url, init) => {
+      const range = url.searchParams.get('window');
+      reads.push({ range, signal: init.signal });
+      if (range === '7d') return old.promise;
+      if (range === '30d') return current.promise;
+      return json(makeTraySummaryPayload(11.22));
+    },
+  });
+  try {
+    await h.render(h.App);
+    await h.tick();
+    await h.act(async () => h.button('近 7 天').click());
+    await h.act(async () => h.button('近 30 天').click());
+    assert.deepEqual(reads.map((r) => r.range), ['today', '7d', '30d']);
+    assert.equal(reads[1].signal.aborted, true);
+    await h.act(async () => d.sse('quotas'));
+    await h.tick(120);
+    assert.equal(reads[2].signal.aborted, false);
+    assert.equal(reads.length, 3);
+    await h.act(async () => current.resolve(json(makeTraySummaryPayload(77.88))));
+    await h.tick();
+    assert.match(h.win.document.body.textContent, /77\.88/);
+    await h.act(async () => old.resolve(json(makeTraySummaryPayload(55.66))));
+    await h.tick();
+    assert.match(h.win.document.body.textContent, /77\.88/);
+    assert.doesNotMatch(h.win.document.body.textContent, /55\.66/);
+    assert.equal(h.button('导出…').disabled, false);
+  } finally { await h.close(); }
+});
+
+test('Windows refresh keys update the current view once without reloading the webview', async () => {
+  const h = harness();
+  Object.defineProperty(h.win.navigator, 'userAgent', { value: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)' });
+  const d = daemon(h);
+  const keydown = async (key, modifiers = {}) => {
+    const event = new h.win.KeyboardEvent('keydown', { key, ...modifiers, bubbles: true, cancelable: true });
+    await h.act(async () => h.win.dispatchEvent(event));
+    return event.defaultPrevented;
+  };
+  try {
+    await h.render(h.App);
+    await h.tick();
+    assert.ok(await keydown('r', { ctrlKey: true }));
+    assert.ok(await keydown('r', { ctrlKey: true, repeat: true }));
+    assert.equal(d.requests.filter(req => req.endsWith('/quotas/refresh')).length, 1);
+    assert.ok(await keydown('2', { ctrlKey: true }));
+    assert.ok(await keydown('F5'));
+    assert.ok(await keydown('F5', { repeat: true }));
+    assert.equal(await keydown('F5', { altKey: true }), false);
+    assert.equal(await keydown('F5', { ctrlKey: true }), false);
+    assert.equal(d.requests.filter(req => req.endsWith('/ledger/refresh')).length, 1);
+    assert.equal(h.win.document.querySelector('.gb-page-title').textContent, '用量');
+    assert.ok(h.win.document.querySelector('.gb-shell[data-platform="windows"] .gb-header[data-tauri-drag-region]'));
+  } finally { await h.close(); }
+});

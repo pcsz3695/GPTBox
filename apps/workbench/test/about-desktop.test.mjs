@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { build } from 'esbuild';
 import { JSDOM } from 'jsdom';
@@ -103,7 +104,7 @@ function desktop(h, calls, options = {}) {
         }
         if (command === 'open_external_url') return true;
         if (command === 'get_app_metadata') {
-          return { name: 'GPTBox', version: '0.1.0', arch: 'aarch64', os: 'macos', dataDir: '/tmp/gptbox-data', build: 'debug' };
+          return { name: 'GPTBox', version: '0.1.0', arch: 'aarch64', os: 'macos', dataDir: '/tmp/gptbox-data', build: 'debug', ...options.metadata };
         }
         if (command === 'get_launch_preferences') return { ...prefs };
         if (command === 'set_launch_at_login') return { ...prefs, launchAtLogin: args.enabled };
@@ -165,7 +166,8 @@ test('about page degrades in the browser without throwing and omits duplicated l
     await h.tick();
     const text = h.win.document.body.textContent;
     assert.match(text, /GPTBox/);
-    assert.match(text, /版本 0\.1\.0 · 浏览器预览/);
+    const { version } = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
+    assert.ok(text.includes(`版本 ${version} · 浏览器预览`));
     assert.match(text, /运行信息/);
     assert.match(text, /目标应用/);
     assert.match(text, /ChatGPT 正式版/);
@@ -186,7 +188,7 @@ test('about page degrades in the browser without throwing and omits duplicated l
 
     await h.act(async () => h.button('复制版本与环境信息').click());
     await h.tick();
-    assert.match(h.win.document.body.textContent, /GPTBox 0\.1\.0/);
+    assert.ok(h.win.document.body.textContent.includes(`GPTBox ${version}`));
   } finally {
     await h.close();
   }
@@ -333,6 +335,31 @@ test('settings page owns desktop launch switches (including legacy auto-open fal
     assert.equal(legacyCalls.some((c) => c.command === 'set_auto_open_antigravity' && c.args.enabled === false), true);
   } finally {
     await hLegacy.close();
+  }
+});
+
+test('Windows settings and About use Windows labels, with no LaunchAgent or Dock controls', async () => {
+  const h = harness();
+  const calls = [];
+  Object.defineProperty(h.win.navigator, 'userAgent', { value: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)' });
+  desktop(h, calls, { metadata: { os: 'windows', arch: 'x86_64', dataDir: 'C:\\Test\\OmniBox' } });
+  try {
+    await h.render(h.MoreDiagnosticsView, {
+      stateSnapshot: state, privacyMasked: false, interfaceSettings: { hudEnabled: true },
+      connectionLive: true, lastSyncError: null, loopbackBaseUrl: 'http://127.0.0.1:17321',
+      authBaseInput: 'http://127.0.0.1:17321', authTokenInput: '', authError: '',
+    });
+    await h.tick();
+    const text = h.win.document.body.textContent;
+    assert.doesNotMatch(text, /登录时启动|Dock 图标|macOS|ChatGPT\.app|菜单栏/);
+    assert.match(text, /启动时自动打开 ChatGPT/);
+    await h.render(h.AboutView);
+    await h.tick();
+    await h.act(async () => h.button('在文件资源管理器中显示').click());
+    assert.ok(calls.some((call) => call.command === 'open_data_dir'));
+    assert.match(h.win.document.body.textContent, /已在文件资源管理器中显示数据目录/);
+  } finally {
+    await h.close();
   }
 });
 

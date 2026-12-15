@@ -1,6 +1,6 @@
 {
   "name": "@gptbox/workbench",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "private": true,
   "type": "module",
   "description": "GPTBox 1:1 GravityBox-style React 19 + TypeScript workbench and ChatGPT/Codex menu-bar companion",

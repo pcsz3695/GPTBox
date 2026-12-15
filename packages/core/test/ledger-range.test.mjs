@@ -98,3 +98,88 @@ test('ledger events page, fuzzy model search and snapshot freeze', () => {
     db.close();
   }
 });
+
+test('summary reuse isolates callers and filters and follows writes, rollback and updates', t => {
+  const store = new StorageEngine(':memory:');
+  t.after(() => store.close());
+  const at = Date.now() - 120000, since = at - 1000;
+  store.addUsage(usage('main', at));
+  const read = (filters = {}) => store.ledgerSummary('codex', since, filters);
+  const prepare = t.mock.method(store.db, 'prepare');
+  const first = read();
+  prepare.mock.resetCalls();
+  first.dailySeries[0].turns = -1;
+  first.byModelEffort.length = 0;
+  const second = read();
+  assert.notEqual(second.dailySeries[0].turns, -1);
+  assert.equal(second.byModelEffort.length, 1);
+  assert.ok(prepare.mock.calls.every(call => !call.arguments[0].includes('usage_ledger')));
+  assert.equal(read({ trayOnly: true }).byModelEffort.length, 0);
+  assert.equal(read({ effort: 'low' }).records, 0);
+  assert.equal(read({ until: at }).records, 0);
+  assert.equal(read({ includeSubagents: false }).records, 1);
+  assert.throws(() => store.transaction(() => {
+    store.addUsage(usage('pending', at + 1));
+    assert.equal(read({ includeSubagents: false }).records, 2);
+    throw new Error('abort write');
+  }), /abort write/);
+  store.addUsage(usage('worker', at + 2, { isSubagent: true }));
+  assert.equal(read({ includeSubagents: false }).records, 1);
+  assert.equal(read().records, 2);
+  assert.equal(store.backfillCodexSubagent('scope', 'c'), 1);
+  assert.equal(read({ includeSubagents: false }).records, 0);
+});
+
+test('today refreshes at a future record timestamp and local midnight without writes', t => {
+  const store = new StorageEngine(':memory:');
+  t.after(() => store.close());
+  let clock = new Date(2026, 4, 5, 23, 59, 57).getTime();
+  t.mock.method(Date, 'now', () => clock);
+  store.addUsage(usage('ahead', clock + 1000));
+  const read = () => store.ledgerSummary('codex');
+  assert.equal(read().todayTotals.records, 0);
+  clock += 1000;
+  assert.equal(read().todayTotals.records, 1);
+  assert.equal(read().hourlyToday[23].turns, 1);
+  clock += 2000;
+  assert.equal(read().todayTotals.records, 0);
+  assert.equal(read().dailySeries.at(-1).date, '2026-05-06');
+  assert.equal(read().dailySeries.at(-2).turns, 1);
+});
+
+test('local day boundaries include both repeated hours when daylight saving ends', t => {
+  const original = process.env.TZ;
+  process.env.TZ = 'America/New_York';
+  t.after(() => {
+    if (original === undefined) delete process.env.TZ;
+    else process.env.TZ = original;
+  });
+  const store = new StorageEngine(':memory:');
+  t.after(() => store.close());
+  const start = Date.parse('2026-11-01T00:00:00-04:00');
+  const until = Date.parse('2026-11-02T00:00:00-05:00');
+  for (const ms of [start - 1, start, start + 5400000, start + 9000000, until - 1, until])
+    store.addUsage(usage(String(ms), ms));
+  const summary = store.ledgerSummary('codex', start, { until });
+  assert.equal(summary.dailySeries.length, 1);
+  assert.equal(summary.dailySeries[0].turns, 4);
+  assert.equal(summary.hourlySeries[0].turns, 1);
+  assert.equal(summary.hourlySeries[1].turns, 2);
+  assert.equal(summary.hourlySeries[23].turns, 1);
+});
+
+test('rolling tray totals preserve host, time boundary, startedAt fallback and unpriced rows', t => {
+  const store = new StorageEngine(':memory:');
+  t.after(() => store.close());
+  const at = Date.now() - 50000;
+  store.addUsage(usage('old', at - 1));
+  store.addUsage({ ...usage('fallback', at), finishedAtMs: 0 });
+  store.addUsage({ ...usage('unpriced', at + 1), estimatedUsd: null });
+  store.addUsage(usage('other', at + 1, { host: 'claude' }));
+  assert.equal(store.trayUsage(at).turnCount, 3);
+  const tray = store.trayUsage(at, 'codex');
+  assert.equal(tray.turnCount, 2);
+  assert.equal(tray.totalTokens, 72);
+  assert.equal(tray.totalUsd, 0.2);
+  assert.equal(store.trayUsage(at + 2, 'codex').turnCount, 0);
+});

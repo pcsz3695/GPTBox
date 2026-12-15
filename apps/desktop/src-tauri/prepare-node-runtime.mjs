@@ -98,7 +98,8 @@ export async function prepareNodeRuntime({
     }
     await mkdir(directory, { recursive: true });
     const target = join(directory, platform === 'win32' ? 'node.exe' : 'node');
-    const staging = join(directory, `.node-${randomUUID()}`);
+    // Windows must be able to spawn the staging copy before it replaces node.exe.
+    const staging = join(directory, `.node-${randomUUID()}${platform === 'win32' ? '.exe' : ''}`);
     try {
       await copyFile(source, staging, constants.COPYFILE_EXCL);
       await chmod(staging, 0o755);

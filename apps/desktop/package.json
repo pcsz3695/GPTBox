@@ -1,6 +1,6 @@
 {
   "name": "@gptbox/desktop",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "private": true,
   "type": "module",
   "description": "GPTBox Tauri v2 cross-platform (macOS + Windows) tray shell & OS native bridge",

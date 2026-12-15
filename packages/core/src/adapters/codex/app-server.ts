@@ -82,7 +82,7 @@ export async function appServerQuota(identity: CodexIdentity | null, signal?: Ab
         proc.stdin.on('error', fail);
         proc.stdout.on('error', fail);
         const send = (body: unknown) => proc.stdin.write(JSON.stringify(body) + '\n');
-        send({ id: 1, method: 'initialize', params: { clientInfo: { name: 'gptbox', version: '0.1.0' } } });
+        send({ id: 1, method: 'initialize', params: { clientInfo: { name: 'gptbox', version: '0.1.1' } } });
         lines.on('line', line => {
           if (stdoutBytes > MAX_STDOUT) return fail();
           let r;

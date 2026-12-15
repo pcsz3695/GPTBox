@@ -20,6 +20,6 @@ export default defineConfig({
   build: {
     target: 'es2022',
     outDir: 'dist',
-    sourcemap: true,
+    sourcemap: process.env.TAURI_ENV_PLATFORM !== 'windows' && process.platform !== 'win32',
   },
 });

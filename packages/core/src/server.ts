@@ -236,7 +236,7 @@ export class LoopbackServer {
   async state(): Promise<GPTBoxStateSnapshot> {
     const quotas = this.store.quotas().filter(q => hostId(q.host) && this.store.preference('active:' + q.host) === q.accountScopeId);
     return {
-      version: '0.1.0', refreshMode: this.mode, privacyMasked: this.masked, hosts: await this.connections(),
+      version: '0.1.1', refreshMode: this.mode, privacyMasked: this.masked, hosts: await this.connections(),
       quotas: quotas.map(q => this.masked ? { ...q, accountLabel: maskAccountLabel(q.accountLabel, true) } : q), updatedAtIso: new Date().toISOString()
     };
   }

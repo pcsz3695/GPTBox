@@ -204,7 +204,7 @@ test('tray reads single bounded SQL summary for codex even above the former pagi
     assert.equal(usage.topModel, 'gpt-5.4');
     const app = readFileSync(new URL('../src/App.tsx', import.meta.url), 'utf8');
     assert.doesNotMatch(app, /client\.fetchLedger\(/);
-    assert.match(app, /client\.fetchTrayUsage\(trayController\.signal\)/);
+    assert.match(app, /client\.fetchTrayUsage\(signal\)/);
   } finally {
     await h.close();
   }
@@ -850,5 +850,32 @@ test('exact period queries cache results and refresh invalidates them', async ()
     await h.click(doc.querySelector('button[title="刷新 (⌘R)"]'));
     assert.equal(calls.at(-1), '7d');
     assert.ok(calls.length > before);
+  } finally { await h.close(); }
+});
+
+test('Windows tray uses Ctrl labels, reserves the footer and ignores held refresh keys', async () => {
+  const h = harness();
+  h.win.__TAURI__ = { core: { invoke: async () => null } };
+  Object.defineProperty(h.win.navigator, 'userAgent', { value: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)' });
+  const doc = h.win.document;
+  let refreshes = 0;
+  try {
+    await h.render(props({ onRefreshQuotas: () => { refreshes++; } }));
+    for (const repeat of [false, true]) {
+      const key = new h.win.KeyboardEvent('keydown', { key: 'F5', repeat, cancelable: true });
+      await h.act(async () => doc.dispatchEvent(key));
+      assert.ok(key.defaultPrevented);
+    }
+    assert.equal(refreshes, 1);
+    assert.match(doc.querySelector('button[aria-label="刷新"]').title, /Ctrl\+R.*F5/);
+    assert.match(doc.querySelector('button[aria-label="设置"]').title, /Ctrl\+,/);
+    const panel = doc.querySelector('.gb-menu-panel[data-platform="windows"]');
+    const style = h.win.getComputedStyle(panel);
+    assert.equal(parseFloat(style.minHeight), 0);
+    assert.equal(parseFloat(style.minWidth), 0);
+    assert.match(style.height, /100vh/);
+    assert.match(style.width, /100vw/);
+    assert.equal(h.win.getComputedStyle(panel.querySelector('.gb-tray-footer')).flexShrink, '0');
+    assert.equal(h.win.getComputedStyle(panel.querySelector('.tray-scroll-body')).overflowY, 'auto');
   } finally { await h.close(); }
 });

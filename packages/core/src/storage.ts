@@ -84,6 +84,11 @@ const LEDGER_SPEED = `CASE WHEN json_type(data,'$.tokensPerSecond') IN ('integer
   AND data->>'$.tokensPerSecond'>0 AND json_type(data,'$.tokens.output') IN ('integer','real')
   AND ${SPEED_OUTPUT} BETWEEN 10 AND (data->>'$.tokens.output')
   AND 1.0*${SPEED_OUTPUT}/(data->>'$.tokensPerSecond')>=0.1 THEN data->>'$.tokensPerSecond' END`;
+// Keep this subquery as a coroutine. Flattening it would repeat the full JSON
+// speed validation for every aggregate (average, peak, count and weighted TPS).
+function speedRows(where: string) {
+  return `(SELECT host, data, ${LEDGER_SPEED} AS validSpeed FROM usage_ledger WHERE ${where} LIMIT -1 OFFSET 0)`;
+}
 export interface LedgerFilters {
   model?: string;
   effort?: string;
@@ -246,6 +251,8 @@ export interface UsageRow {
 export class StorageEngine {
   private db: DatabaseSync;
   private readonly instanceId = randomUUID();
+  private summaryRevision = '';
+  private readonly summaries = new Map<string, { at: number; json: string }>();
   // Connection-local revision follows SQLite rollback and ignores non-ledger writes.
   ledgerRevision() {
     const n = this.db.prepare('SELECT n FROM ledger_revision').get()!.n;
@@ -257,6 +264,10 @@ export class StorageEngine {
     this.directory = directory === ':memory:' ? null : resolve(directory);
     this.db = new DatabaseSync(directory === ':memory:' ? directory : privateDb(directory), { timeout: 3000 });
     try {
+      // Use the same local calendar as localDayRange. On macOS SQLite's 'localtime'
+      // modifier performs an expensive system timezone lookup for every row.
+      this.db.function('ledger_day', { directOnly: true }, ms => formatLocalDate(new Date(Number(ms))));
+      this.db.function('ledger_hour', { directOnly: true }, ms => new Date(Number(ms)).getHours());
       this.db.exec(`PRAGMA busy_timeout=3000; PRAGMA locking_mode=EXCLUSIVE; PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; PRAGMA temp_store=MEMORY;
         CREATE TABLE IF NOT EXISTS usage_ledger(host TEXT, scope TEXT, id TEXT, data TEXT NOT NULL, PRIMARY KEY(host,scope,id)) WITHOUT ROWID;
         CREATE TEMP TABLE ledger_revision(n INTEGER NOT NULL);
@@ -359,7 +370,7 @@ export class StorageEngine {
     if (this.db.isTransaction) drop();
     else this.transaction(drop);
   }
-  close() { this.db.close(); }
+  close() { this.summaries.clear(); this.db.close(); }
   dataDirectory() { return this.directory; }
   transaction<T>(fn: () => T): T {
     this.db.exec('BEGIN IMMEDIATE');
@@ -529,14 +540,29 @@ export class StorageEngine {
       .all(host, scope, conversation).map(parse);
   }
   ledgerSummary(host: string | null = null, since = 0, options: LedgerFilters = {}): LedgerTableSummary {
-    const { where, values } = ledgerWhere(host, options, options.until === undefined ? { since } : { since, until: options.until });
+    const { where, values } = ledgerFilter(host, since, options);
+    const now = Date.now();
+    const today = localDayRange(1, now);
+    const days = seriesDayCount(since, now);
+    const revision = this.ledgerRevision();
+    // Never publish a snapshot of uncommitted writes: a rollback can reuse its revision.
+    const cacheable = host !== null && !this.db.isTransaction;
+    const key = JSON.stringify([where, values, !!options.trayOnly, days, today.startMs, new Date(now).getTimezoneOffset(), process.env.TZ]);
+    if (cacheable) {
+      if (this.summaryRevision !== revision) {
+        this.summaries.clear();
+        this.summaryRevision = revision;
+      }
+      const cached = this.summaries.get(key);
+      if (cached && now >= cached.at) return JSON.parse(cached.json) as LedgerTableSummary;
+    }
     const aggregate = `COUNT(*) AS records, coalesce(sum(data->>'$.tokens.uncachedInput'),0) AS uncachedInput,
       coalesce(sum(data->>'$.tokens.cacheRead'),0) AS cacheRead, coalesce(sum(data->>'$.tokens.cacheWrite'),0) AS cacheWrite,
       coalesce(sum(data->>'$.tokens.output'),0) AS output, sum(data->>'$.estimatedUsd') AS estimatedUsd,
       coalesce(sum(data->>'$.tokens.reasoningOutput'),0) AS reasoningOutput,
       count(*)-count(data->>'$.estimatedUsd') AS unpricedRecords, sum(data->>'$.estimatedSavedUsd') AS estimatedSavedUsd,
-      avg(${LEDGER_SPEED}) AS avgTps, max(${LEDGER_SPEED}) AS peakTps, count(${LEDGER_SPEED}) AS tpsSamples`;
-    const totals = this.db.prepare(`SELECT ${aggregate} FROM usage_ledger WHERE ${where}`).get(...values)!;
+      avg(validSpeed) AS avgTps, max(validSpeed) AS peakTps, count(validSpeed) AS tpsSamples`;
+    const totals = this.db.prepare(`SELECT ${aggregate} FROM ${speedRows(where)}`).get(...values)!;
     const speed = options.trayOnly ? { medianTps: null } : this.db.prepare(`WITH samples AS (
         SELECT ${LEDGER_SPEED} AS speed FROM usage_ledger WHERE ${where}
       ), ranked AS (
@@ -545,32 +571,48 @@ export class StorageEngine {
       ) SELECT avg(speed) AS medianTps FROM ranked WHERE position IN ((samples+1)/2,(samples+2)/2)`).get(...values)!;
     const byHost = host !== null
       ? (totals.records ? [{ host, ...totals }] : [])
-      : this.db.prepare(`SELECT host, ${aggregate} FROM usage_ledger WHERE ${where} GROUP BY host ORDER BY host`).all(...values);
+      : this.db.prepare(`SELECT host, ${aggregate} FROM ${speedRows(where)} GROUP BY host ORDER BY host`).all(...values);
     const byModelEffort = options.trayOnly ? [] : this.db.prepare(`SELECT host, ${LEDGER_MODEL} AS model, ${LEDGER_EFFORT} AS effort,
-      count(*) AS turns, ${aggregate} FROM usage_ledger WHERE ${where}
+      count(*) AS turns, ${aggregate} FROM ${speedRows(where)}
       GROUP BY host, ${LEDGER_MODEL}, ${LEDGER_EFFORT} ORDER BY host, model, effort`).all(...values);
-    const now = Date.now();
-    const today = localDayRange(1, now);
     const series = options.until === undefined
-      ? localDayRange(seriesDayCount(since, now), now)
+      ? localDayRange(days, now)
       : explicitDayRange(since, options.until);
     const todayWhere = ledgerWhere(host, options, { since: today.startMs, until: now + 1 });
-    const seriesWhere = ledgerWhere(host, options, { since: series.startMs, until: series.endMs });
-    const hourlyRows = this.db.prepare(`SELECT CAST(strftime('%H', (${LEDGER_AT})/1000.0, 'unixepoch', 'localtime') AS INTEGER) AS hour, ${LEDGER_PARTS}
+    const hourlyRows = this.db.prepare(`SELECT ledger_hour(${LEDGER_AT}) AS hour, ${LEDGER_PARTS}
       FROM usage_ledger WHERE ${todayWhere.where} GROUP BY 1`).all(...todayWhere.values);
     const hourlyToday: LedgerHourlyBucket[] = Array.from({ length: 24 }, (_, hour) => ({ hour, ...emptyBucket() }));
     for (const row of hourlyRows) {
       const hour = finite(row.hour);
       if (hour !== null && hour >= 0 && hour <= 23) hourlyToday[hour] = { hour, ...usageBucket(row) };
     }
-    const dailyRows = this.db.prepare(`SELECT strftime('%Y-%m-%d', (${LEDGER_AT})/1000.0, 'unixepoch', 'localtime') AS date, ${LEDGER_PARTS}
-      FROM usage_ledger WHERE ${seriesWhere.where} GROUP BY 1`).all(...seriesWhere.values);
-    const dailyByDate = new Map(dailyRows.map(row => [String(row.date), usageBucket(row)]));
-    const dailySeries: LedgerDailyBucket[] = series.dates.map(date => ({ date, ...(dailyByDate.get(date) ?? emptyBucket()) }));
+    let dailySeries: LedgerDailyBucket[];
+    if (host !== null) {
+      // Seek each local day on (host, effective time). No per-row clock conversion
+      // or temporary GROUP BY table, even on 23- and 25-hour days.
+      const filters = ledgerWhere(host, options);
+      const statement = this.db.prepare(`SELECT ${LEDGER_PARTS} FROM usage_ledger
+        WHERE ${LEDGER_AT}>=? AND ${LEDGER_AT}<? AND ${filters.where}`);
+      const cursor = new Date(series.startMs);
+      dailySeries = series.dates.map(date => {
+        const start = cursor.getTime();
+        cursor.setDate(cursor.getDate() + 1);
+        cursor.setHours(0, 0, 0, 0);
+        const row = statement.get(start, cursor.getTime(), ...filters.values)!;
+        return { date, ...usageBucket(row) };
+      });
+    } else {
+      // Without the leading host constraint, one scan is cheaper than one per day.
+      const seriesWhere = ledgerWhere(host, options, { since: series.startMs, until: series.endMs });
+      const dailyRows = this.db.prepare(`SELECT ledger_day(${LEDGER_AT}) AS date, ${LEDGER_PARTS}
+        FROM usage_ledger WHERE ${seriesWhere.where} GROUP BY 1`).all(...seriesWhere.values);
+      const dailyByDate = new Map(dailyRows.map(row => [String(row.date), usageBucket(row)]));
+      dailySeries = series.dates.map(date => ({ date, ...(dailyByDate.get(date) ?? emptyBucket()) }));
+    }
     let hourlySeries: LedgerHourlyBucket[] | undefined;
     if (series.dates.length === 1) {
       const hourWhere = ledgerWhere(host, options, { since: series.startMs, until: series.endMs });
-      const hourRows = this.db.prepare(`SELECT CAST(strftime('%H', (${LEDGER_AT})/1000.0, 'unixepoch', 'localtime') AS INTEGER) AS hour, ${LEDGER_PARTS}
+      const hourRows = this.db.prepare(`SELECT ledger_hour(${LEDGER_AT}) AS hour, ${LEDGER_PARTS}
         FROM usage_ledger WHERE ${hourWhere.where} GROUP BY 1`).all(...hourWhere.values);
       hourlySeries = Array.from({ length: 24 }, (_, hour) => ({ hour, ...emptyBucket() }));
       for (const row of hourRows) {
@@ -613,9 +655,8 @@ export class StorageEngine {
     const todayByModel = modelsFor(todayWhere.where, todayWhere.values);
     const inputTokens = countOf(totals.uncachedInput) + countOf(totals.cacheRead) + countOf(totals.cacheWrite);
     const weighted = options.trayOnly ? { duration: 0, output: 0 } : this.db.prepare(`SELECT
-      sum(CASE WHEN ${LEDGER_SPEED} IS NOT NULL THEN ${SPEED_OUTPUT} END) AS output,
-      sum(CASE WHEN ${LEDGER_SPEED} IS NOT NULL THEN 1.0*${SPEED_OUTPUT}/(${LEDGER_SPEED}) END) AS duration
-      FROM usage_ledger WHERE ${where}`).get(...values)!;
+      sum(${SPEED_OUTPUT}) AS output, sum(1.0*${SPEED_OUTPUT}/validSpeed) AS duration
+      FROM ${speedRows(where)} WHERE validSpeed IS NOT NULL`).get(...values)!;
     const duration = countOf(weighted.duration);
     const spanTotals = (bounds?: { since?: number; until?: number }): LedgerAllTimeTotals & Partial<LedgerTodayTotals> => {
       const filter = ledgerWhere(host, options, bounds);
@@ -641,8 +682,8 @@ export class StorageEngine {
       cacheWrite: todaySpan.cacheWrite ?? 0, output: todaySpan.output ?? 0,
       estimatedUsd: todaySpan.estimatedUsd, estimatedSavedUsd: todaySpan.estimatedSavedUsd,
     };
-    return {
-      ledgerRevision: this.ledgerRevision(),
+    const summary: LedgerTableSummary = {
+      ledgerRevision: revision,
       records: countOf(totals.records),
       uncachedInput: countOf(totals.uncachedInput),
       cacheRead: countOf(totals.cacheRead),
@@ -664,13 +705,24 @@ export class StorageEngine {
       weightedAvgTps: duration > 0 ? Math.round(countOf(weighted.output) / duration * 10) / 10 : null,
       allTimeTotals, todayTotals,
     };
+    // Today's totals end at now, not midnight. If a source clock is ahead, do
+    // not reuse the result as its rows can become current without another write.
+    if (cacheable && byModel.length + byModelEffort.length + todayByModel.length <= 512 &&
+        !this.db.prepare(`SELECT 1 FROM usage_ledger WHERE host=? AND ${LEDGER_AT}>? AND ${LEDGER_AT}<? LIMIT 1`)
+          .get(host, now, today.endMs)) {
+      if (this.summaries.size >= 8) this.summaries.delete(this.summaries.keys().next().value!);
+      // Store the wire representation so a caller cannot mutate a later response.
+      this.summaries.set(key, { at: now, json: JSON.stringify(summary) });
+    }
+    return summary;
   }
   trayUsage(since: number, host: string | null = null): TrayUsageSummary {
+    const { where, values } = ledgerWhere(host, {}, { since });
     const rows = this.db.prepare(`SELECT host, count(*) AS turns,
       coalesce(sum(data->>'$.estimatedUsd'),0) AS usd, coalesce(sum(data->>'$.estimatedSavedUsd'),0) AS saved,
       sum((data->>'$.tokens.uncachedInput')+(data->>'$.tokens.cacheRead')+(data->>'$.tokens.cacheWrite')+(data->>'$.tokens.output')) AS tokens,
-      sum(${LEDGER_SPEED}) AS speed, count(${LEDGER_SPEED}) AS speeds
-      FROM usage_ledger WHERE ${LEDGER_AT}>=? AND (? IS NULL OR host=?) GROUP BY host`).all(since, host, host);
+      sum(validSpeed) AS speed, count(validSpeed) AS speeds
+      FROM ${speedRows(where)} GROUP BY host`).all(...values);
     const summary: TrayUsageSummary = { totalUsd: 0, savedUsd: 0, totalTokens: 0, avgTps: null, turnCount: 0, byHost: {} };
     let speed = 0, samples = 0;
     for (const row of rows) {

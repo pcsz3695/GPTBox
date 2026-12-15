@@ -8,7 +8,7 @@ use std::fs;
 use std::net::TcpStream;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::sync::{Mutex, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::thread;
 use std::time::SystemTime;
 use std::time::{Duration, Instant};
@@ -247,6 +247,7 @@ fn open_installed_desktop_host(host: HostKind) -> Result<DesktopHostOpenReceipt,
             });
         }
     }
+    DISPLAY_PROBES.invalidate();
     Ok(DesktopHostOpenReceipt {
         ok: true,
         launched: !running,
@@ -313,6 +314,7 @@ pub fn auto_open_verified_chatgpt_if_absent() -> Result<bool, String> {
             let _ = child.wait();
         });
     }
+    DISPLAY_PROBES.invalidate();
     Ok(true)
 }
 
@@ -588,19 +590,22 @@ fn original_main_processes_exited(snapshot: &ProcessSnapshot, original: &HashSet
 /// 探测已安装的官方二进制（符号链接安装解析到真实包）
 pub fn find_installed_binary(host: HostKind) -> Option<PathBuf> {
     let snapshot = snapshot_processes(Instant::now() + Duration::from_secs(2)).ok();
-    find_installed_binary_from_snapshot(host, snapshot.as_ref())
+    choose_installed_binary(installed_binaries(host), snapshot.as_ref())
 }
 
-fn find_installed_binary_from_snapshot(
-    host: HostKind,
-    snapshot: Option<&ProcessSnapshot>,
-) -> Option<PathBuf> {
-    let mut seen = std::collections::HashSet::new();
-    let candidates: Vec<PathBuf> = candidate_host_binaries(host)
+fn installed_binaries(host: HostKind) -> Vec<PathBuf> {
+    let mut seen = HashSet::new();
+    candidate_host_binaries(host)
         .into_iter()
         .filter_map(|path| resolve_real_file(&path))
         .filter(|real| seen.insert(real.clone()))
-        .collect();
+        .collect()
+}
+
+fn choose_installed_binary(
+    candidates: Vec<PathBuf>,
+    snapshot: Option<&ProcessSnapshot>,
+) -> Option<PathBuf> {
     if candidates.len() > 1 {
         if let Some(snapshot) = snapshot {
             let processes = &snapshot.comms;
@@ -1044,9 +1049,9 @@ fn probe_signature(host: HostKind, path: &Path) -> Result<(), String> {
 
 fn probe_single_host(
     host: HostKind,
+    binary: Option<PathBuf>,
     processes: &Result<ProcessSnapshot, String>,
 ) -> HostGuardStatus {
-    let binary = find_installed_binary_from_snapshot(host, processes.as_ref().ok());
     let installed = binary.is_some();
     let (signature_verified, mut last_error) = match binary.as_ref() {
         Some(bin) => match probe_signature(host, bin) {
@@ -1422,14 +1427,61 @@ fn relaunch_electron_host_with_cdp(binary_path: &Path) -> Result<(), String> {
     }
 }
 
+// Only simultaneous status reads share work. Never authorize open or restart
+// from a UI probe, or reuse a completed scan for the next refresh.
+type DisplayProbe = Arc<OnceLock<Vec<HostGuardStatus>>>;
+struct DisplayProbes(Mutex<Option<DisplayProbe>>);
+static DISPLAY_PROBES: DisplayProbes = DisplayProbes(Mutex::new(None));
+
+impl DisplayProbes {
+    fn join(&self) -> DisplayProbe {
+        let mut slot = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(probe) = slot.as_ref() {
+            if probe.get().is_none() {
+                return Arc::clone(probe);
+            }
+        }
+        let next = Arc::new(OnceLock::new());
+        *slot = Some(Arc::clone(&next));
+        next
+    }
+
+    fn invalidate(&self) {
+        *self.0.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    }
+}
+
+fn display_statuses(
+    installed: impl Fn(HostKind) -> Vec<PathBuf>,
+    snapshot: impl FnOnce() -> Result<ProcessSnapshot, String>,
+) -> Vec<HostGuardStatus> {
+    let hosts = SUPPORTED_HOSTS.map(|host| (host, installed(host)));
+    // On Windows even an empty process listing would launch PowerShell.
+    let processes = if hosts.iter().any(|(_, binaries)| !binaries.is_empty()) {
+        snapshot()
+    } else {
+        Ok(ProcessSnapshot::default())
+    };
+    hosts
+        .into_iter()
+        .map(|(host, candidates)| {
+            let binary = choose_installed_binary(candidates, processes.as_ref().ok());
+            probe_single_host(host, binary, &processes)
+        })
+        .collect()
+}
+
 #[tauri::command]
 pub async fn probe_all_hosts() -> Result<Vec<HostGuardStatus>, String> {
-    tauri::async_runtime::spawn_blocking(|| {
-        let processes = snapshot_processes(Instant::now() + Duration::from_secs(3));
-        SUPPORTED_HOSTS
-            .into_iter()
-            .map(|host| probe_single_host(host, &processes))
-            .collect()
+    let probe = DISPLAY_PROBES.join();
+    tauri::async_runtime::spawn_blocking(move || {
+        probe
+            .get_or_init(|| {
+                display_statuses(installed_binaries, || {
+                    snapshot_processes(Instant::now() + Duration::from_secs(3))
+                })
+            })
+            .clone()
     })
     .await
     .map_err(|e| user_error("应用状态暂时没有更新，请稍候刷新", e))
@@ -1439,9 +1491,13 @@ pub async fn probe_all_hosts() -> Result<Vec<HostGuardStatus>, String> {
 pub async fn safe_restart_host_for_cdp(
     request: SafeRestartRequest,
 ) -> Result<SafeRestartReceipt, String> {
-    tauri::async_runtime::spawn_blocking(move || restart_confirmed_host(request))
-        .await
-        .map_err(|e| user_error("重新打开应用的操作中断，请检查应用状态后再试", e))?
+    tauri::async_runtime::spawn_blocking(move || {
+        let result = restart_confirmed_host(request);
+        DISPLAY_PROBES.invalidate();
+        result
+    })
+    .await
+    .map_err(|e| user_error("重新打开应用的操作中断，请检查应用状态后再试", e))?
 }
 
 fn restart_confirmed_host(request: SafeRestartRequest) -> Result<SafeRestartReceipt, String> {
@@ -1507,6 +1563,50 @@ fn restart_confirmed_host(request: SafeRestartRequest) -> Result<SafeRestartRece
 mod tests {
     use super::*;
     use std::net::TcpListener;
+
+    #[test]
+    fn windows_display_skips_process_command_without_installed_hosts() {
+        let statuses = display_statuses(|_| vec![], || panic!("unexpected process scan"));
+        assert_eq!(statuses.len(), SUPPORTED_HOSTS.len());
+        for status in statuses {
+            assert!(!status.installed && !status.running && !status.signature_verified);
+            assert!(status.last_error.is_none() && status.cdp_loopback_port.is_none());
+            assert!(!status.needs_safe_restart_for_cdp && !status.cdp_connected);
+        }
+    }
+
+    #[test]
+    fn windows_display_prefers_running_path_and_never_trusts_a_missing_binary() {
+        let scratch = Scratch::new();
+        let idle = scratch.0.join("first/ChatGPT.exe");
+        let active = scratch.0.join("second/ChatGPT.exe");
+        let statuses = display_statuses(
+            |_| vec![idle.clone(), active.clone()],
+            || Ok(parse_process_snapshot(&format!("234|{}", active.display()))),
+        );
+        let status = &statuses[0];
+        assert_eq!(status.resolved_binary.as_deref(), active.to_str());
+        assert!(status.installed && status.running);
+        assert!(status.last_error.is_some() && !status.signature_verified);
+        assert!(status.cdp_loopback_port.is_none() && !status.needs_safe_restart_for_cdp);
+    }
+
+    #[test]
+    fn windows_display_shares_only_overlapping_reads_and_invalidates_on_launch() {
+        let probes = DisplayProbes(Mutex::new(None));
+        let first = probes.join();
+        let tray = probes.join();
+        assert!(Arc::ptr_eq(&first, &tray));
+        first.get_or_init(Vec::new);
+        tray.get_or_init(|| panic!("second process scan"));
+        let next = probes.join();
+        assert!(!Arc::ptr_eq(&first, &next));
+        probes.invalidate();
+        let after_launch = probes.join();
+        assert!(!Arc::ptr_eq(&next, &after_launch));
+        next.get_or_init(Vec::new);
+        assert!(Arc::ptr_eq(&after_launch, &probes.join()));
+    }
 
     #[test]
     fn desktop_launch_arguments_cover_all_hosts_and_running_states() {

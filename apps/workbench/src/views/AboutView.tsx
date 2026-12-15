@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { GptBoxBrandIcon } from '../components/ModelProviderIcon';
 import {
   isTauriDesktopRuntime,
+  isWindowsDesktop,
   invokeCheckForUpdates,
   invokeCopyEnvironmentDiagnostics,
   invokeGetAppMetadata,
@@ -14,7 +15,7 @@ import {
   type DesktopUpdateCheck,
 } from '../lib/tauriBridge';
 
-const PREVIEW_VERSION = '0.1.0';
+const PREVIEW_VERSION = '0.1.1';
 
 export interface AboutViewProps {
   checkTick?: number;
@@ -64,6 +65,7 @@ function previewDiagnostics(): string {
 export const AboutView: React.FC<AboutViewProps> = ({ checkTick = 0, onUpdateAvailable }) => {
   const desktop = isTauriDesktopRuntime();
   const [metadata, setMetadata] = useState<DesktopAppMetadata | null>(null);
+  const fileManager = (metadata ? metadata.os === 'windows' : isWindowsDesktop()) ? '文件资源管理器' : '访达';
   const [prefs, setPrefs] = useState<DesktopLaunchPreferences | null>(null);
   const [updateNotice, setUpdateNotice] = useState<string | null>(null);
   const [runtimeNotice, setRuntimeNotice] = useState<string | null>(null);
@@ -259,14 +261,14 @@ export const AboutView: React.FC<AboutViewProps> = ({ checkTick = 0, onUpdateAva
                 onClick={() => {
                   void invokeOpenDataDir()
                     .then(() => {
-                      if (mounted.current) setRuntimeNotice('已在访达中显示数据目录。');
+                      if (mounted.current) setRuntimeNotice(`已在${fileManager}中显示数据目录。`);
                     })
                     .catch(() => {
                       if (mounted.current) setRuntimeNotice('暂时无法打开数据目录。');
                     });
                 }}
               >
-                在访达中显示
+                在{fileManager}中显示
               </button>
               <button
                 type="button"
@@ -276,7 +278,7 @@ export const AboutView: React.FC<AboutViewProps> = ({ checkTick = 0, onUpdateAva
                   const path = metadata?.dataDir;
                   if (!path) return;
                   void copyText(path).then((copied) => {
-                    if (mounted.current) setRuntimeNotice(copied ? '已复制目录路径。' : '暂时无法复制目录路径，请在访达中查看。');
+                    if (mounted.current) setRuntimeNotice(copied ? '已复制目录路径。' : `暂时无法复制目录路径，请在${fileManager}中查看。`);
                   });
                 }}
               >

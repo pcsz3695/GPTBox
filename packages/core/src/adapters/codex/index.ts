@@ -35,6 +35,8 @@ export type CodexHudMetrics = HudMetricsPayload & {
 
 const LIVE_SUBAGENT_MS = 10 * 60_000;
 const OPEN_TOOL_SUBAGENT_MS = 60 * 60_000;
+const HUD_CACHE_CONVERSATIONS = 4;
+const HUD_CACHE_ROWS_PER_CONVERSATION = 2048;
 type SessionHeader = { stamp: string; id: string; parents: string[] };
 
 // Use the same evidence in the parent's counts and in the worker's own pane.
@@ -97,7 +99,7 @@ export class CodexAdapter implements HostAdapter {
   connection() { return connection(this.host, existsSync(this.home), ['quota', 'ledger', 'recall', 'handoff', 'cdp_hud']); }
   private scans: Promise<unknown> = Promise.resolve();
   private abort = new AbortController();
-  async close() { this.abort.abort(); await this.scans; }
+  async close() { this.abort.abort(); this.hudRows.clear(); await this.scans; }
   private scheduleScan(store: StorageEngine, files?: string[], signal?: AbortSignal, recall = false) {
     signal = signal ? AbortSignal.any([signal, this.abort.signal]) : this.abort.signal;
     const next = this.scans.then(() => scanSessions(this.home, store, { files, signal, recall }));
@@ -195,6 +197,25 @@ export class CodexAdapter implements HostAdapter {
     }
     return { total: latest.size, active, waiting };
   }
+  // Each adapter owns one home, and the ledger revision includes the store's instance ID.
+  // Only reuse immutable usage rows. Session metadata, worker status and clocks stay live.
+  private hudRevision?: string;
+  private readonly hudRows = new Map<string, ReturnType<StorageEngine['conversationUsage']>>();
+  private hudUsage(store: StorageEngine, conversation: string) {
+    const revision = store.ledgerRevision();
+    if (revision !== this.hudRevision) {
+      this.hudRows.clear();
+      this.hudRevision = revision;
+    }
+    const cached = this.hudRows.get(conversation);
+    const rows = cached ?? store.conversationUsage(this.host, this.nativeHomeHash, conversation);
+    if (rows.length <= HUD_CACHE_ROWS_PER_CONVERSATION) {
+      if (cached) this.hudRows.delete(conversation);
+      this.hudRows.set(conversation, rows);
+      if (this.hudRows.size > HUD_CACHE_CONVERSATIONS) this.hudRows.delete(this.hudRows.keys().next().value!);
+    }
+    return rows;
+  }
   async hudMetrics(id: string, paneSlotId: string, store: StorageEngine): Promise<CodexHudMetrics | null> {
     // A blank id is a new chat or a cloud chat surface. Never borrow ~/.codex/sessions' newest parent.
     if (this.abort.signal.aborted || typeof id !== 'string' || !/^[\w-]{1,160}$/.test(id)) return null;
@@ -203,7 +224,7 @@ export class CodexAdapter implements HostAdapter {
     id = resolved.id;
     const meta = resolved.meta;
     if (this.abort.signal.aborted) return null;
-    const rows = store.conversationUsage(this.host, this.nativeHomeHash, meta?.usageConversationId ?? id);
+    const rows = this.hudUsage(store, meta?.usageConversationId ?? id);
     const last = rows.at(-1);
     if (!last && !meta?.startedAt) return null;
     const tokens: TokenBreakdown = { uncachedInput: 0, cacheRead: 0, cacheWrite: 0, output: 0, reasoningOutput: 0 };

@@ -26,6 +26,72 @@ async function fixture(t) {
   return { home, store, adapter };
 }
 
+test('HUD polls reuse ledger rows across panes while clocks, context and child status remain live', async t => {
+  const { home, store, adapter } = await fixture(t);
+  const reads = t.mock.method(store, 'conversationUsage');
+  let now = epoch + 4000;
+  t.mock.method(Date, 'now', () => now);
+  const path = join(home, 'sessions/parent.jsonl');
+  await writeFile(path, [line('session_meta', { id: 'parent' }),
+    line('event_msg', { type: 'task_started', turn_id: 't1' }),
+    line('turn_context', { turn_id: 't1', model: 'gpt-5', model_context_window: 1000 }),
+    line('token_usage_record', { response_id: 'r1', usage: { input_tokens: 100, output_tokens: 10 } }, 1), ''].join('\n'));
+  const first = await adapter.hudMetrics('parent', 'a', store);
+  assert.equal(first.contextFillRatio, .11);
+  assert.equal(first.currentTurnDurationSec, 4);
+  assert.equal(first.subagentCount, 0);
+  await appendFile(path, line('compacted', { message: 'summary' }, 5) + '\n');
+  await writeFile(join(home, 'sessions/child.jsonl'), [
+    line('session_meta', { id: 'child', source: { subagent: { parent_thread_id: 'parent' } } }),
+    line('event_msg', { type: 'task_started', turn_id: 'child-turn' }, 5), ''].join('\n'));
+  now += 2000;
+  const next = await adapter.hudMetrics('parent', 'b', store);
+  assert.equal(next.paneSlotId, 'b');
+  assert.equal(next.currentTurnDurationSec, 6);
+  assert.equal(next.contextFillRatio, null);
+  assert.equal(next.activeSubagents, 1);
+  assert.equal(next.totalTokens, 110);
+  assert.equal(reads.mock.callCount(), 1);
+  await appendFile(path, line('token_usage_record', { response_id: 'r2', usage: { input_tokens: 20, output_tokens: 5 } }, 6) + '\n');
+  assert.equal((await adapter.hudMetrics('parent', 'a', store)).totalTokens, 135);
+  assert.equal((await adapter.hudMetrics('parent', 'b', store)).totalTokens, 135);
+  assert.equal(reads.mock.callCount(), 2);
+  assert.equal(store.backfillCodexSubagent(adapter.nativeHomeHash, 'parent'), 2);
+  assert.equal((await adapter.hudMetrics('parent', 'b', store)).totalTokens, 135);
+  assert.equal(reads.mock.callCount(), 3);
+});
+
+test('HUD ledger rows are scoped to the adapter home and database connection', async t => {
+  const a = await fixture(t), b = await fixture(t);
+  await writeFile(join(a.home, 'sessions/shared.jsonl'), log('shared'));
+  await writeFile(join(b.home, 'sessions/shared.jsonl'), log('shared').replace('"output_tokens":30', '"output_tokens":40'));
+  await a.adapter.reindex(a.store);
+  await b.adapter.reindex(a.store);
+  await a.adapter.reindex(b.store);
+  await b.adapter.reindex(b.store);
+  const reads = t.mock.method(b.store, 'conversationUsage');
+  assert.equal((await a.adapter.hudMetrics('shared', 'p', a.store)).totalTokens, 180);
+  assert.equal((await b.adapter.hudMetrics('shared', 'p', a.store)).totalTokens, 190);
+  assert.equal((await a.adapter.hudMetrics('shared', 'p', b.store)).totalTokens, 180);
+  assert.equal(reads.mock.callCount(), 1);
+});
+
+test('HUD retains four recent conversations and skips oversized histories without truncating totals', async t => {
+  const { home, store, adapter } = await fixture(t);
+  for (const id of ['a', 'b', 'c', 'd', 'e', 'large'])
+    await writeFile(join(home, 'sessions', id + '.jsonl'), log(id).replaceAll('"t1"', '"turn-' + id + '"'));
+  await adapter.reindex(store);
+  const query = store.conversationUsage.bind(store);
+  const reads = t.mock.method(store, 'conversationUsage', (host, scope, id) => {
+    const rows = query(host, scope, id);
+    return id === 'large' ? Array(2049).fill(rows[0]) : rows;
+  });
+  for (const id of ['a', 'b', 'c', 'd', 'a', 'e', 'a', 'b']) await adapter.hudMetrics(id, 'p', store);
+  assert.deepEqual(reads.mock.calls.map(call => call.arguments[2]), ['a', 'b', 'c', 'd', 'e', 'b']);
+  for (let i = 0; i < 2; i++) assert.equal((await adapter.hudMetrics('large', 'p', store)).totalTokens, 2049 * 120);
+  assert.equal(reads.mock.callCount(), 8);
+});
+
 test('a blank Codex id never borrows the newest parent, while an explicit id still resolves that session', async t => {
   const { home, store, adapter } = await fixture(t);
   for (const [name, id, modified, subagent] of [

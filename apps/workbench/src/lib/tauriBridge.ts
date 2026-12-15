@@ -72,6 +72,26 @@ export function isTauriDesktopRuntime(): boolean {
   return getTauriInvoke() !== null;
 }
 
+export function isWindowsDesktop(): boolean {
+  return isTauriDesktopRuntime() && /Windows NT/i.test(window.navigator.userAgent);
+}
+
+/** Consume held keys too, so WebView2 cannot reload the page on the second keydown. */
+export function handleRefreshShortcut(event: KeyboardEvent, refresh: () => void): boolean {
+  if (event.defaultPrevented || event.altKey || event.shiftKey || event.isComposing) return false;
+  const matches = event.ctrlKey || event.metaKey
+    ? event.key.toLowerCase() === 'r'
+    : event.key === 'F5' && isWindowsDesktop();
+  if (!matches) return false;
+  event.preventDefault();
+  if (!event.repeat) refresh();
+  return true;
+}
+
+export function chatgptDesktopName(): string {
+  return isWindowsDesktop() ? 'ChatGPT' : 'ChatGPT.app';
+}
+
 export async function invokeEnsureSidecarRunning(): Promise<TauriLoopbackConnectionInfo | null> {
   const invoke = getTauriInvoke();
   if (!invoke) return null;

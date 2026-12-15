@@ -1165,3 +1165,15 @@ input[type='checkbox'] { accent-color: var(--accent-blue-strong); }
 .gb-header-drag {
   cursor: default;
 }
+
+/* Windows already draws the caption and window controls above the webview. */
+.gb-shell[data-platform='windows'] {
+  font-family: 'Segoe UI', 'Microsoft YaHei UI', sans-serif;
+}
+.gb-shell[data-platform='windows'] .gb-sidebar {
+  padding-top: 20px;
+  backdrop-filter: none;
+}
+.gb-shell[data-platform='windows'] .gb-sidebar-drag {
+  height: 20px;
+}

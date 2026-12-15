@@ -4,6 +4,8 @@ import { GPTBoxApiClient, type InterfaceSettingKey, type WorkbenchSettings } fro
 import { MaintenanceModal, formatMaintenanceBytes } from '../components/MaintenanceModal';
 import { maskDiagnosticText } from '../lib/privacyMask';
 import {
+  chatgptDesktopName,
+  isWindowsDesktop,
   invokeGetLaunchPreferences,
   invokeSetAutoOpenChatgpt,
   invokeSetHideDockWhenClosed,
@@ -141,6 +143,8 @@ export const MoreDiagnosticsView: React.FC<MoreDiagnosticsViewProps> = ({
   onOpenPricing,
 }) => {
   const desktop = isTauriDesktopRuntime();
+  const windows = isWindowsDesktop();
+  const appName = chatgptDesktopName();
   const [prefs, setPrefs] = useState<DesktopLaunchPreferences | null>(null);
   const [desktopNote, setDesktopNote] = useState<string | null>(null);
   const mounted = useRef(true);
@@ -281,7 +285,7 @@ export const MoreDiagnosticsView: React.FC<MoreDiagnosticsViewProps> = ({
     ? '连接 GPTBox 本机服务后可调整对话状态栏'
     : typeof interfaceSettings.hudEnabled !== 'boolean'
       ? '暂未读取到设置，请稍后重新连接'
-      : '在 ChatGPT.app 工作区输入框下方显示轮次、Token、速率与上下文水位';
+      : `在 ${appName} 工作区输入框下方显示轮次、Token、速率与上下文水位`;
 
   const codexHost = stateSnapshot.hosts.find((item) => item.host === 'codex');
   const codexRestartProgress = restartingHosts?.codex;
@@ -294,14 +298,18 @@ export const MoreDiagnosticsView: React.FC<MoreDiagnosticsViewProps> = ({
   const codexRestartSubtitle =
     codexRestartProgress?.message ||
     codexRestartFeedback?.message ||
-    'ChatGPT.app 当前未开启调试端口，安全重启后可在工作区显示对话状态栏';
+    `${appName} 当前未开启调试端口，安全重启后可在工作区显示对话状态栏`;
 
   const proxySubtitle =
     proxy?.status === 'active' && proxy.effectiveUrl
-      ? `当前生效：${proxy.effectiveUrl}（ChatGPT.app 已共享代理）`
+      ? `当前生效：${proxy.effectiveUrl}（${appName} 已共享代理）`
       : proxy?.message && proxy.mode !== 'off'
         ? proxy.message
-        : '为 ChatGPT.app 与 GPTBox 共享 HTTP/HTTPS 代理，无需开启 TUN 模式';
+        : `为 ${appName} 与 GPTBox 共享 HTTP/HTTPS 代理，无需开启 TUN 模式`;
+
+  const launchDescription = windows
+    ? '打开 GPTBox 时自动启动 ChatGPT，并开启本机调试端口'
+    : '打开 GPTBox 时静默驻留菜单栏，并自动拉起带调试端口的 ChatGPT';
 
   const autoOpenChatgpt = isAutoOpenChatgptEnabled(prefs);
   const serviceExpanded = !connectionLive || showServiceAdvanced;
@@ -517,29 +525,33 @@ export const MoreDiagnosticsView: React.FC<MoreDiagnosticsViewProps> = ({
       <section className="gb-pref-group" aria-label="通用与维护">
         <h2 className="gb-pref-heading">通用与维护</h2>
         <div className="gb-pref-card">
-          <div className="gb-pref-row">
-            <PrefIcon tint="gb-tint-blue">
-              <svg viewBox="0 0 16 16" width="13.5" height="13.5">
-                <path d="M8 2.2v5.4M4.4 4.3a5.2 5.2 0 1 0 7.2 0" fill="none" stroke="currentColor" strokeWidth="1.35" strokeLinecap="round" />
-              </svg>
-            </PrefIcon>
-            <div className="gb-pref-copy">
-              <strong>登录时启动</strong>
-              <span title="登录 macOS 时自动在菜单栏驻留">登录 macOS 时自动在菜单栏驻留</span>
-            </div>
-            <PrefSwitch
-              checked={prefs?.launchAtLogin === true}
-              disabled={!desktop || !prefs}
-              label="登录时启动"
-              onToggle={() => {
-                if (!prefs) return;
-                const next = !prefs.launchAtLogin;
-                void updateDesktopPref({ launchAtLogin: next }, () => invokeSetLaunchAtLogin(next));
-              }}
-            />
-          </div>
+          {!windows && (
+            <>
+              <div className="gb-pref-row">
+                <PrefIcon tint="gb-tint-blue">
+                  <svg viewBox="0 0 16 16" width="13.5" height="13.5">
+                    <path d="M8 2.2v5.4M4.4 4.3a5.2 5.2 0 1 0 7.2 0" fill="none" stroke="currentColor" strokeWidth="1.35" strokeLinecap="round" />
+                  </svg>
+                </PrefIcon>
+                <div className="gb-pref-copy">
+                  <strong>登录时启动</strong>
+                  <span title="登录 macOS 时自动在菜单栏驻留">登录 macOS 时自动在菜单栏驻留</span>
+                </div>
+                <PrefSwitch
+                  checked={prefs?.launchAtLogin === true}
+                  disabled={!desktop || !prefs}
+                  label="登录时启动"
+                  onToggle={() => {
+                    if (!prefs) return;
+                    const next = !prefs.launchAtLogin;
+                    void updateDesktopPref({ launchAtLogin: next }, () => invokeSetLaunchAtLogin(next));
+                  }}
+                />
+              </div>
 
-          <div className="gb-pref-divider" />
+              <div className="gb-pref-divider" />
+            </>
+          )}
 
           <div className="gb-pref-row">
             <PrefIcon tint="gb-tint-green">
@@ -550,9 +562,7 @@ export const MoreDiagnosticsView: React.FC<MoreDiagnosticsViewProps> = ({
             </PrefIcon>
             <div className="gb-pref-copy">
               <strong>启动时自动打开 ChatGPT</strong>
-              <span title="打开 GPTBox 时静默驻留菜单栏，并自动拉起带调试端口的 ChatGPT">
-                打开 GPTBox 时静默驻留菜单栏，并自动拉起带调试端口的 ChatGPT
-              </span>
+              <span title={launchDescription}>{launchDescription}</span>
             </div>
             <PrefSwitch
               checked={autoOpenChatgpt}
@@ -569,31 +579,34 @@ export const MoreDiagnosticsView: React.FC<MoreDiagnosticsViewProps> = ({
             />
           </div>
 
-          <div className="gb-pref-divider" />
+          {!windows && (
+            <>
+              <div className="gb-pref-divider" />
 
-          <div className="gb-pref-row">
-            <PrefIcon tint="gb-tint-indigo">
-              <svg viewBox="0 0 16 16" width="13.5" height="13.5">
-                <rect x="2.2" y="3.2" width="11.6" height="9.6" rx="2" fill="none" stroke="currentColor" strokeWidth="1.3" />
-                <path d="M4.8 10.6h6.4" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
-              </svg>
-            </PrefIcon>
-            <div className="gb-pref-copy">
-              <strong>关闭窗口隐藏 Dock 图标</strong>
-              <span title="关闭主窗口后仅保留菜单栏图标">关闭主窗口后仅保留菜单栏图标</span>
-            </div>
-            <PrefSwitch
-              checked={prefs?.hideDockWhenClosed !== false && desktop}
-              disabled={!desktop || !prefs}
-              label="关闭窗口隐藏 Dock 图标"
-              onToggle={() => {
-                if (!prefs) return;
-                const next = !prefs.hideDockWhenClosed;
-                void updateDesktopPref({ hideDockWhenClosed: next }, () => invokeSetHideDockWhenClosed(next));
-              }}
-            />
-          </div>
-
+              <div className="gb-pref-row">
+                <PrefIcon tint="gb-tint-indigo">
+                  <svg viewBox="0 0 16 16" width="13.5" height="13.5">
+                    <rect x="2.2" y="3.2" width="11.6" height="9.6" rx="2" fill="none" stroke="currentColor" strokeWidth="1.3" />
+                    <path d="M4.8 10.6h6.4" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
+                  </svg>
+                </PrefIcon>
+                <div className="gb-pref-copy">
+                  <strong>关闭窗口隐藏 Dock 图标</strong>
+                  <span title="关闭主窗口后仅保留菜单栏图标">关闭主窗口后仅保留菜单栏图标</span>
+                </div>
+                <PrefSwitch
+                  checked={prefs?.hideDockWhenClosed !== false && desktop}
+                  disabled={!desktop || !prefs}
+                  label="关闭窗口隐藏 Dock 图标"
+                  onToggle={() => {
+                    if (!prefs) return;
+                    const next = !prefs.hideDockWhenClosed;
+                    void updateDesktopPref({ hideDockWhenClosed: next }, () => invokeSetHideDockWhenClosed(next));
+                  }}
+                />
+              </div>
+            </>
+          )}
           {desktopNote ? <p className="gb-diagnostic" role="alert">{desktopNote}</p> : null}
 
           <div className="gb-pref-divider" />

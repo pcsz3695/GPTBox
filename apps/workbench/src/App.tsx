@@ -53,6 +53,8 @@ import {
   quotaTone,
 } from './lib/privacyMask';
 import {
+  chatgptDesktopName,
+  handleRefreshShortcut,
   hideCurrentTauriWindow,
   invokeEnsureSidecarRunning,
   invokeOpenDesktopHost,
@@ -62,6 +64,7 @@ import {
   invokeSetTrayAttention,
   isCurrentTauriWindowVisible,
   isTauriDesktopRuntime,
+  isWindowsDesktop,
   subscribeTauriEvent,
 } from './lib/tauriBridge';
 
@@ -165,7 +168,7 @@ function hostsFromProbes(
 }
 
 function restartTitleForHost(host: HostId): string {
-  return host === 'codex' ? 'ChatGPT.app' : HOST_META_MAP[host].shortTitle;
+  return host === 'codex' ? chatgptDesktopName() : HOST_META_MAP[host].shortTitle;
 }
 
 function restartProgress(host: HostId, phase: string, message: string): HostRestartProgress {
@@ -191,10 +194,7 @@ export const App: React.FC = () => {
   const nativeReady = useRef(!isTauriDesktopRuntime());
   const [bootstrapping, setBootstrapping] = useState(isTauriDesktopRuntime);
   const syncRevision = useRef(0);
-  const ledgerFetchRev = useRef(0);
-  const ledgerPage = useRef(0);
-  const ledgerQuery = useRef<LedgerQuery>({ offset: 0, host: LOCKED_HOST });
-  const trayLedgerController = useRef<AbortController | null>(null);
+  const ledgerRead = useRef<{ query: LedgerQuery | null; controller: AbortController } | null>(null);
   const connectionModeRef = useRef<'live' | 'offline_preview'>('offline_preview');
   const handleRefreshQuotasRef = useRef<(host?: HostId) => Promise<void>>(async () => {});
   const { baseUrl, accessToken } = client.getConfig();
@@ -231,12 +231,18 @@ export const App: React.FC = () => {
   const [launchingChatgpt, setLaunchingChatgpt] = useState(false);
   const launchPending = useRef(false);
 
-  ledgerQuery.current.window = shellWindowKind(windowRange);
-  ledgerQuery.current.host = LOCKED_HOST;
-  ledgerQuery.current.includeSubagents = effectiveIncludeSubagents;
-  ledgerQuery.current.clientSource = effectiveClientSource;
-  ledgerQuery.current.from = windowRange === 'custom' ? customRange.from : undefined;
-  ledgerQuery.current.to = windowRange === 'custom' ? customRange.to : undefined;
+  const showLedger = !isTraySurface && (activeView === 'overview' || activeView === 'ledger');
+  const selectedQuery = useMemo<LedgerQuery | null>(() => showLedger ? {
+    offset: 0,
+    host: LOCKED_HOST,
+    window: shellWindowKind(windowRange),
+    includeSubagents: effectiveIncludeSubagents,
+    clientSource: effectiveClientSource,
+    from: windowRange === 'custom' ? customRange.from : undefined,
+    to: windowRange === 'custom' ? customRange.to : undefined,
+  } : null, [showLedger, windowRange, effectiveIncludeSubagents, effectiveClientSource, customRange.from, customRange.to]);
+  const ledgerQuery = useRef(selectedQuery);
+  ledgerQuery.current = selectedQuery;
 
   const [connectionMode, setConnectionMode] = useState<'live' | 'offline_preview'>('offline_preview');
   connectionModeRef.current = connectionMode;
@@ -249,7 +255,6 @@ export const App: React.FC = () => {
   const [ledgerRecords, setLedgerRecords] = useState<UsageLedgerRecord[]>(EMPTY_LEDGER_RECORDS);
   const [trayLedgerSummaries, setTrayLedgerSummaries] = useState<TrayLedgerSummaries | null>(null);
   const [trayLedgerStatus, setTrayLedgerStatus] = useState<TrayLedgerStatus>('loading');
-  const [, setLedgerOffset] = useState(0);
   const [totalRecords, setTotalRecords] = useState(0);
   const hadLiveData = useRef(false);
   const hasTrayDataRef = useRef(false);
@@ -287,27 +292,78 @@ export const App: React.FC = () => {
     });
   }, []);
 
-  const syncFromLoopbackDaemon = useCallback(async () => {
+  // A quota/settings refresh must never supersede an in-flight ledger read.
+  const syncLedger = useCallback(async (selectionChanged = false) => {
+    if (!nativeReady.current || !surfaceVisible.current) return;
+    const query = ledgerQuery.current;
+    ledgerRead.current?.controller.abort();
+    if (!isTraySurface && !query) {
+      ledgerRead.current = null;
+      setLedgerLoading(false);
+      return;
+    }
+    const controller = new AbortController();
+    const { signal } = controller;
+    ledgerRead.current = { query, controller };
+    const isCurrent = () => !signal.aborted && surfaceVisible.current && ledgerQuery.current === query;
+    if (!query) {
+      if (!hasTrayDataRef.current) setTrayLedgerStatus('loading');
+      try {
+        const result = await client.fetchTrayUsage(signal);
+        if (!isCurrent()) return;
+        hasTrayDataRef.current = true;
+        setTrayLedgerSummaries(result);
+        setTrayLedgerStatus('ready');
+      } catch {
+        if (!isCurrent()) return;
+        hasTrayDataRef.current = false;
+        setTrayLedgerSummaries(null);
+        setTrayLedgerStatus('error');
+      }
+      return;
+    }
+
+    const key = JSON.stringify(query);
+    if (selectionChanged) {
+      const cached = ledgerCacheRef.current.get(key);
+      setLedgerRecords(cached?.records ?? EMPTY_LEDGER_RECORDS);
+      setTotalRecords(cached?.totalRecords ?? 0);
+      setLedgerSummary(cached?.summary ?? null);
+      setLedgerLoading(!cached);
+      setLedgerError(null);
+    }
+    try {
+      const result = await client.fetchLedgerSummary(query.window, query.offset, LOCKED_HOST, query, { signal });
+      if (!isCurrent()) return;
+      // Each date range can carry 2,000 detailed records. Bound custom-range history.
+      const cache = ledgerCacheRef.current;
+      cache.delete(key);
+      cache.set(key, result);
+      if (cache.size > 6) cache.delete(cache.keys().next().value!);
+      setLedgerRecords(result.records);
+      setTotalRecords(result.totalRecords);
+      setLedgerSummary(result.summary);
+      setLedgerError(null);
+    } catch {
+      if (isCurrent()) setLedgerError(selectionChanged
+        ? '当前筛选的用量读取失败，请刷新后重试。'
+        : '用量读取失败，当前数据可能已过期，请刷新后重试。');
+    } finally {
+      if (isCurrent()) setLedgerLoading(false);
+    }
+  }, [client, isTraySurface]);
+
+  const syncFromLoopbackDaemon = useCallback(async (includeLedger = true) => {
     if (!nativeReady.current || !surfaceVisible.current) return;
     const revision = ++syncRevision.current;
-    const rev = ++ledgerFetchRev.current;
     const settingsVersion = settingsRevision.current;
-    const offset = ledgerPage.current;
-    trayLedgerController.current?.abort();
-    const trayController = isTraySurface ? new AbortController() : null;
-    trayLedgerController.current = trayController;
-    if (isTraySurface && !hasTrayDataRef.current) setTrayLedgerStatus('loading');
-
-    const [stateOutcome, ledgerOutcome, cdpOutcome, settingsOutcome, probesOutcome, trayLedgerOutcome] =
+    const [stateOutcome, cdpOutcome, settingsOutcome, probesOutcome] =
       await Promise.allSettled([
         client.fetchState(),
-        isTraySurface
-          ? Promise.resolve(null)
-          : client.fetchLedgerSummary(ledgerQuery.current.window, offset, LOCKED_HOST, ledgerQuery.current),
         client.fetchCdpStatus(),
         client.fetchSettings(),
         invokeProbeAllHosts(),
-        trayController ? client.fetchTrayUsage(trayController.signal) : Promise.resolve(null),
+        includeLedger ? syncLedger() : null,
       ]);
 
     if (revision !== syncRevision.current || !surfaceVisible.current) return;
@@ -339,25 +395,6 @@ export const App: React.FC = () => {
       setLastSyncError(reason instanceof Error ? reason.message : String(reason));
     }
 
-    if (rev === ledgerFetchRev.current && ledgerOutcome.status === 'fulfilled' && ledgerOutcome.value) {
-      const q = ledgerQuery.current;
-      const cacheKey = `${q.window ?? ''}|${q.includeSubagents ? 1 : 0}|${q.clientSource ?? 'all'}|${q.from ?? ''}|${q.to ?? ''}`;
-      ledgerCacheRef.current.set(cacheKey, ledgerOutcome.value);
-      setLedgerRecords(ledgerOutcome.value.records);
-      setLedgerOffset(offset);
-      setTotalRecords(ledgerOutcome.value.totalRecords);
-      setLedgerSummary(ledgerOutcome.value.summary);
-      setLedgerError(null);
-    } else if (!isTraySurface && rev === ledgerFetchRev.current && ledgerOutcome.status === 'rejected') {
-      setLedgerError('用量读取失败，当前数据可能已过期，请刷新后重试。');
-    }
-    if (isTraySurface) {
-      const ok = trayLedgerOutcome.status === 'fulfilled';
-      hasTrayDataRef.current = ok && Boolean(trayLedgerOutcome.value);
-      setTrayLedgerSummaries(ok ? trayLedgerOutcome.value : null);
-      setTrayLedgerStatus(ok ? 'ready' : 'error');
-    }
-
     if (settingsVersion === settingsRevision.current && pendingSettings.current.size === 0) {
       if (settingsOutcome.status === 'fulfilled') {
         setInterfaceSettings({
@@ -368,7 +405,7 @@ export const App: React.FC = () => {
         });
       }
     }
-  }, [client, reconcileConnectedFeedback, isTraySurface]);
+  }, [client, reconcileConnectedFeedback, syncLedger]);
 
   const applyConfig = useCallback((config: { baseUrl: string; accessToken: string }) => {
     const prev = client.getConfig();
@@ -377,8 +414,8 @@ export const App: React.FC = () => {
     setAuthBaseInput(updated.baseUrl);
     setAuthTokenInput(updated.accessToken);
     if (changed) {
-      ledgerPage.current = 0;
-      ledgerQuery.current = { ...ledgerQuery.current, offset: 0, host: LOCKED_HOST };
+      ledgerRead.current?.controller.abort();
+      ledgerRead.current = null;
       ledgerCacheRef.current.clear();
       setLedgerSummary(null);
       setLedgerRecords(EMPTY_LEDGER_RECORDS);
@@ -445,7 +482,7 @@ export const App: React.FC = () => {
         setTrayVisible(visible);
         if (!visible) {
           syncRevision.current += 1;
-          trayLedgerController.current?.abort();
+          ledgerRead.current?.controller.abort();
         }
       }).then(async (fn) => {
         if (!active) {
@@ -568,6 +605,8 @@ export const App: React.FC = () => {
     if (connectionMode !== 'live' || !surfaceVisible.current) return;
     const controller = new AbortController();
     let update = 0;
+    let ledgerDirty = false;
+    let stateDirty = false;
     const onEvent = (name: string) => {
       if (controller.signal.aborted || !surfaceVisible.current) return;
       if (name === 'cdp') {
@@ -595,8 +634,16 @@ export const App: React.FC = () => {
           if (scanPending.current) return;
         }
         if (document.visibilityState !== 'visible' && name !== 'refresh-error') return;
+        // Merge both kinds of change. A later quotas event cannot erase an index event.
+        if (name === 'index') ledgerDirty = true;
+        else stateDirty = true;
         window.clearTimeout(update);
-        update = window.setTimeout(() => void syncFromLoopbackDaemon(), 80);
+        update = window.setTimeout(() => {
+          if (ledgerDirty) void syncLedger();
+          if (stateDirty) void syncFromLoopbackDaemon(false);
+          ledgerDirty = false;
+          stateDirty = false;
+        }, 80);
       }
     };
     const listen = () => {
@@ -606,7 +653,8 @@ export const App: React.FC = () => {
         .finally(() => {
           if (controller.signal.aborted) return;
           syncRevision.current += 1;
-          trayLedgerController.current?.abort();
+          ledgerRead.current?.controller.abort();
+          setLedgerLoading(false);
           setConnectionMode('offline_preview');
           setLastSyncError('本地服务连接已断开，正在重新连接。');
         });
@@ -616,7 +664,7 @@ export const App: React.FC = () => {
       controller.abort();
       window.clearTimeout(update);
     };
-  }, [connectionMode, baseUrl, accessToken, client, syncFromLoopbackDaemon, reconcileConnectedFeedback, trayVisible]);
+  }, [connectionMode, baseUrl, accessToken, client, syncFromLoopbackDaemon, syncLedger, reconcileConnectedFeedback, trayVisible]);
 
   useEffect(() => {
     if (bootstrapping || connectionMode === 'live' || !surfaceVisible.current) return;
@@ -644,7 +692,7 @@ export const App: React.FC = () => {
     try {
       await client.updateSettings({ privacyMasked: nextVal });
       if (document.visibilityState === 'visible') {
-        await syncFromLoopbackDaemon();
+        await syncFromLoopbackDaemon(false);
       }
     } catch {
       // 离线时只改本机开关
@@ -683,8 +731,8 @@ export const App: React.FC = () => {
 
   const reloadLedger = useCallback(async () => {
     ledgerCacheRef.current.clear();
-    await syncFromLoopbackDaemon();
-  }, [syncFromLoopbackDaemon]);
+    await syncLedger();
+  }, [syncLedger]);
 
   const refreshUsage = useCallback(async () => {
     if (scanPending.current) return;
@@ -727,7 +775,7 @@ export const App: React.FC = () => {
         setConnectionMode('live');
         setLastSyncError(null);
       }
-      if (!updated || isTraySurface) await syncFromLoopbackDaemon();
+      if (!updated || isTraySurface) await syncFromLoopbackDaemon(false);
     } catch (err) {
       setLastSyncError(err instanceof Error ? err.message : String(err));
       await connect(() => true);
@@ -881,7 +929,7 @@ export const App: React.FC = () => {
     return () => {
       mountedRef.current = false;
       syncRevision.current += 1;
-      trayLedgerController.current?.abort();
+      ledgerRead.current?.controller.abort();
     };
   }, []);
 
@@ -899,63 +947,10 @@ export const App: React.FC = () => {
   }, [isTraySurface]);
 
   useEffect(() => {
-    if (isTraySurface) return;
-    const rev = ++ledgerFetchRev.current;
-    const windowKind = shellWindowKind(windowRange);
-    ledgerQuery.current = {
-      ...ledgerQuery.current,
-      window: windowKind,
-      host: LOCKED_HOST,
-      offset: 0,
-      includeSubagents: effectiveIncludeSubagents,
-      clientSource: effectiveClientSource,
-      from: windowRange === 'custom' ? customRange.from : undefined,
-      to: windowRange === 'custom' ? customRange.to : undefined,
-    };
-    ledgerPage.current = 0;
-    const fromStr = windowRange === 'custom' ? customRange.from : undefined;
-    const toStr = windowRange === 'custom' ? customRange.to : undefined;
-    const cacheKey = `${windowKind ?? ''}|${effectiveIncludeSubagents ? 1 : 0}|${effectiveClientSource}|${fromStr ?? ''}|${toStr ?? ''}`;
-    const cached = ledgerCacheRef.current.get(cacheKey);
-    setLedgerError(null);
-    if (!cached) {
-      setLedgerRecords(EMPTY_LEDGER_RECORDS);
-      setTotalRecords(0);
-      setLedgerSummary(null);
-    } else {
-      setLedgerRecords(cached.records);
-      setLedgerOffset(0);
-      setTotalRecords(cached.totalRecords);
-      setLedgerSummary(cached.summary);
-    }
-    let cancelled = false;
-    setLedgerLoading(!cached);
-    void client
-      .fetchLedgerSummary(windowKind, 0, LOCKED_HOST, {
-        includeSubagents: effectiveIncludeSubagents,
-        clientSource: effectiveClientSource,
-        from: fromStr,
-        to: toStr,
-      })
-      .then((result) => {
-        if (cancelled || rev !== ledgerFetchRev.current) return;
-        ledgerCacheRef.current.set(cacheKey, result);
-        setLedgerRecords(result.records);
-        setLedgerOffset(0);
-        setTotalRecords(result.totalRecords);
-        setLedgerSummary(result.summary);
-      })
-      .catch(() => {
-        if (!cancelled && rev === ledgerFetchRev.current)
-          setLedgerError('当前筛选的用量读取失败，请刷新后重试。');
-      })
-      .finally(() => {
-        if (!cancelled) setLedgerLoading(false);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [client, isTraySurface, windowRange, customRange, effectiveIncludeSubagents, effectiveClientSource]);
+    // connect() owns the initial read, after the native sidecar has supplied its port and token.
+    if (isTraySurface || !nativeReady.current || ledgerRead.current?.query === selectedQuery) return;
+    void syncLedger(true);
+  }, [isTraySurface, selectedQuery, syncLedger]);
 
   const handleApplyLoopbackAuth = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -1024,7 +1019,12 @@ export const App: React.FC = () => {
 
   useEffect(() => {
     if (isTraySurface) return;
+    const refresh = () => {
+      if (activeView === 'ledger') void refreshUsage();
+      else void handleRefreshQuotas(LOCKED_HOST);
+    };
     const onKeyDown = (event: KeyboardEvent) => {
+      if (handleRefreshShortcut(event, refresh)) return;
       if (!(event.metaKey || event.ctrlKey) || event.altKey || event.repeat) return;
       const key = event.key.toLowerCase();
       if (event.shiftKey && key === 'm') {
@@ -1042,10 +1042,6 @@ export const App: React.FC = () => {
       } else if (key === ',') {
         event.preventDefault();
         setActiveView('more');
-      } else if (key === 'r') {
-        event.preventDefault();
-        if (activeView === 'ledger') void refreshUsage();
-        else void handleRefreshQuotas(LOCKED_HOST);
       }
     };
     window.addEventListener('keydown', onKeyDown);
@@ -1142,7 +1138,7 @@ export const App: React.FC = () => {
   const serviceStatusLabel = connectionMode === 'live' ? '已连接' : '等待本机服务…';
 
   return (
-    <div className="gb-shell">
+    <div className="gb-shell" data-platform={isWindowsDesktop() ? 'windows' : undefined}>
       <aside className="gb-sidebar" data-tauri-drag-region>
         <div className="gb-sidebar-drag" data-tauri-drag-region aria-hidden="true" />
 
